@@ -5,6 +5,7 @@ Text-to-Speech module for generating narration audio.
 from gtts import gTTS
 import tempfile
 import os
+import wave
 from pathlib import Path
 from typing import Optional, List
 import logging
@@ -164,6 +165,29 @@ class ItineraryNarrationGenerator:
     
     def __init__(self, tts_engine: TextToSpeechEngine = None):
         self.tts = tts_engine or TextToSpeechEngine()
+
+    @staticmethod
+    def _estimate_duration(text: str, wpm: int = 150) -> float:
+        """Estimate duration (seconds) for spoken text."""
+        words = len(text.split()) or 1
+        return max(1.0, words / (wpm / 60))
+
+    def _create_silent_audio(self, duration: float, filename: str) -> str:
+        """Create a silent WAV audio file of the given duration."""
+        output_path = self.tts.output_dir / filename
+        try:
+            sample_rate = 44100
+            n_samples = int(sample_rate * duration)
+            with wave.open(str(output_path), 'w') as wf:
+                wf.setnchannels(1)
+                wf.setsampwidth(2)  # 16-bit audio
+                wf.setframerate(sample_rate)
+                silence = b'\x00\x00' * n_samples
+                wf.writeframes(silence)
+            return str(output_path)
+        except Exception as e:
+            logger.error(f"Failed to create silent audio: {e}")
+            return str(output_path)
     
     def create_intro_script(self, destination_count: int, trip_duration: str = None) -> str:
         """Create introduction script."""
@@ -272,57 +296,72 @@ class ItineraryNarrationGenerator:
         # Intro
         intro_script = self.create_intro_script(len(itinerary_data.destinations))
         intro_audio = self.tts.generate_audio(intro_script, "intro_narration.wav")
-        if intro_audio:
-            segments.append({
-                "type": "intro",
-                "text": intro_script,
-                "audio": intro_audio
-            })
+        if not intro_audio:
+            logger.error("Failed to generate intro narration; using silent audio")
+            duration = self._estimate_duration(intro_script)
+            intro_audio = self._create_silent_audio(duration, "intro_narration.wav")
+        segments.append({
+            "type": "intro",
+            "text": intro_script,
+            "audio": intro_audio
+        })
 
         # Flights
         for i, flight in enumerate(itinerary_data.flights):
             flight_script = self.create_flight_script(flight)
             flight_audio = self.tts.generate_audio(flight_script, f"flight_{i}_narration.wav")
-            if flight_audio:
-                segments.append({
-                    "type": "flight",
-                    "text": flight_script,
-                    "audio": flight_audio,
-                    "meta": flight
-                })
+            if not flight_audio:
+                logger.error(f"Failed to generate flight narration {i}; using silent audio")
+                duration = self._estimate_duration(flight_script)
+                flight_audio = self._create_silent_audio(duration, f"flight_{i}_narration.wav")
+            segments.append({
+                "type": "flight",
+                "text": flight_script,
+                "audio": flight_audio,
+                "meta": flight
+            })
 
         # Hotels
         for i, hotel in enumerate(itinerary_data.hotels):
             hotel_script = self.create_hotel_script(hotel)
             hotel_audio = self.tts.generate_audio(hotel_script, f"hotel_{i}_narration.wav")
-            if hotel_audio:
-                segments.append({
-                    "type": "hotel",
-                    "text": hotel_script,
-                    "audio": hotel_audio,
-                    "meta": hotel
-                })
+            if not hotel_audio:
+                logger.error(f"Failed to generate hotel narration {i}; using silent audio")
+                duration = self._estimate_duration(hotel_script)
+                hotel_audio = self._create_silent_audio(duration, f"hotel_{i}_narration.wav")
+            segments.append({
+                "type": "hotel",
+                "text": hotel_script,
+                "audio": hotel_audio,
+                "meta": hotel
+            })
 
         # Destinations
         for i, destination in enumerate(itinerary_data.destinations):
             dest_script = self.create_destination_script(destination)
             dest_audio = self.tts.generate_audio(dest_script, f"destination_{i}_narration.wav")
-            if dest_audio:
-                segments.append({
-                    "type": "destination",
-                    "text": dest_script,
-                    "audio": dest_audio,
-                    "meta": destination
-                })
+            if not dest_audio:
+                logger.error(f"Failed to generate destination narration {i}; using silent audio")
+                duration = self._estimate_duration(dest_script)
+                dest_audio = self._create_silent_audio(duration, f"destination_{i}_narration.wav")
+            segments.append({
+                "type": "destination",
+                "text": dest_script,
+                "audio": dest_audio,
+                "meta": destination
+            })
 
         # Conclusion
         conclusion_script = self.create_conclusion_script()
         conclusion_audio = self.tts.generate_audio(conclusion_script, "conclusion_narration.wav")
-        if conclusion_audio:
-            segments.append({
-                "type": "conclusion",
-                "text": conclusion_script,
-                "audio": conclusion_audio
-            })
+        if not conclusion_audio:
+            logger.error("Failed to generate conclusion narration; using silent audio")
+            duration = self._estimate_duration(conclusion_script)
+            conclusion_audio = self._create_silent_audio(duration, "conclusion_narration.wav")
+        segments.append({
+            "type": "conclusion",
+            "text": conclusion_script,
+            "audio": conclusion_audio
+        })
 
         return segments

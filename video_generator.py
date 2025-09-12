@@ -384,7 +384,12 @@ class VideoGenerator:
                                        output_filename: str = "slideshow.mp4") -> Optional[str]:
         """Create a slideshow video from segment metadata."""
         image_paths = [seg.get("image") for seg in segments]
-        audio_paths = [seg.get("audio") for seg in segments]
+        audio_paths = []
+        for seg in segments:
+            path = seg.get("audio")
+            if path and not os.path.exists(path):
+                logger.warning(f"Referenced audio file missing: {path}")
+            audio_paths.append(path)
         texts = [seg.get("overlay", "") for seg in segments]
         return self.create_slideshow_video(image_paths, audio_paths, output_filename, texts)
 
