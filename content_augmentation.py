@@ -29,6 +29,10 @@ class ContentAugmenter:
         
         # For demonstration, we'll create placeholder images
         self.placeholder_images = {}
+
+        # Cache for dynamically looked-up landmarks so repeated destinations
+        # don't trigger additional network requests.
+        self.landmark_cache: Dict[str, Optional[str]] = {}
     
     def create_placeholder_image(self, text: str, width: int = 800, height: int = 600, 
                                 color: tuple = (70, 130, 180)) -> str:
@@ -58,22 +62,62 @@ class ContentAugmenter:
         # Save image
         image_path = self.output_dir / f"placeholder_{hash(text) % 10000}.png"
         img.save(image_path)
-        
+
         return str(image_path)
+
+    def lookup_landmark(self, destination: str) -> Optional[str]:
+        """Attempt to find a notable landmark for the given destination.
+
+        Uses Wikipedia's open search API to retrieve a landmark name so that
+        visuals can be labeled more accurately. Results are cached to minimize
+        repeated requests. Returns ``None`` if no landmark can be identified or
+        if the request fails.
+        """
+        if destination in self.landmark_cache:
+            return self.landmark_cache[destination]
+
+        try:
+            response = requests.get(
+                "https://en.wikipedia.org/w/api.php",
+                params={
+                    "action": "opensearch",
+                    "search": f"{destination} landmark",
+                    "limit": 1,
+                    "namespace": 0,
+                    "format": "json",
+                },
+                timeout=5,
+            )
+            if response.status_code == 200:
+                data = response.json()
+                if isinstance(data, list) and len(data) > 1 and data[1]:
+                    landmark = data[1][0]
+                    self.landmark_cache[destination] = landmark
+                    return landmark
+        except Exception as e:
+            logger.warning(f"Landmark lookup failed for {destination}: {e}")
+
+        self.landmark_cache[destination] = None
+        return None
     
     def get_destination_image(self, destination: str) -> Optional[str]:
         """Get or create an image for a destination."""
         if destination in self.placeholder_images:
             return self.placeholder_images[destination]
-        
+
         # In a production environment, you would use a real API like:
         # - Unsplash API: https://unsplash.com/developers
         # - Pexels API: https://www.pexels.com/api/
         # - Google Custom Search: https://developers.google.com/custom-search/v1/overview
-        
-        # For now, create a placeholder
+
+        # For now, create a placeholder. Try to augment the destination name
+        # with a well-known landmark looked up dynamically so the overlay and
+        # search query better match what a viewer expects.
+        landmark = self.lookup_landmark(destination)
+        label = f"📍 {destination}" if not landmark else f"📍 {destination} - {landmark}"
+
         image_path = self.create_placeholder_image(
-            f"📍 {destination}", 
+            label,
             color=(34, 139, 34)  # Forest green
         )
         self.placeholder_images[destination] = image_path
@@ -104,6 +148,31 @@ class ContentAugmenter:
         )
         self.placeholder_images[flight_info] = image_path
         return image_path
+
+    def augment_segments_with_images(self, segments: List[dict]) -> List[dict]:
+        """Attach appropriate images and overlay text to segment metadata."""
+        for seg in segments:
+            seg_type = seg.get("type")
+
+            if seg_type == "destination":
+                destination = seg.get("meta") or seg.get("text", "")
+                seg["image"] = self.get_destination_image(destination)
+                seg["overlay"] = destination
+            elif seg_type == "flight":
+                flight = seg.get("meta")
+                label = getattr(flight, "flight_number", seg.get("text", ""))
+                seg["image"] = self.get_flight_image(label)
+                seg["overlay"] = getattr(flight, "arrival_city", "")
+            elif seg_type == "hotel":
+                hotel = seg.get("meta")
+                name = getattr(hotel, "name", seg.get("text", ""))
+                seg["image"] = self.get_hotel_image(name)
+                seg["overlay"] = getattr(hotel, "city", "")
+            else:
+                seg["image"] = self.create_placeholder_image("Travel")
+                seg["overlay"] = ""
+
+        return segments
     
     def create_route_map(self, origin: str, destination: str) -> Optional[str]:
         """Create a simple route map visualization."""

@@ -294,11 +294,15 @@ class VideoGenerator:
             logger.error(f"Error creating video: {e}")
             return None
     
-    def create_slideshow_video(self, 
+    def create_slideshow_video(self,
                               image_paths: List[str],
                               audio_paths: List[str] = None,
-                              output_filename: str = "slideshow.mp4") -> Optional[str]:
-        """Create a slideshow-style video with synchronized audio segments."""
+                              output_filename: str = "slideshow.mp4",
+                              texts: List[str] = None) -> Optional[str]:
+        """Create a slideshow-style video with synchronized audio segments.
+
+        Optionally overlay text for each image when ``texts`` is provided.
+        """
         
         try:
             if not image_paths:
@@ -308,7 +312,10 @@ class VideoGenerator:
             clips = []
             current_time = 0
             
-            for i, image_path in enumerate(image_paths):
+            if not texts:
+                texts = [""] * len(image_paths)
+
+            for i, (image_path, text) in enumerate(zip(image_paths, texts)):
                 # Determine duration based on audio if available
                 duration = self.timing_settings['image_duration']
                 
@@ -330,6 +337,16 @@ class VideoGenerator:
                 if i < len(image_paths) - 1:
                     img_clip = img_clip.fx(fadeout, self.timing_settings['transition_duration'])
                 
+                # Add text overlay if provided
+                if text and text.strip():
+                    text_clip = self.create_text_clip(
+                        text,
+                        duration,
+                        position=('center', 'bottom')
+                    )
+                    if text_clip:
+                        img_clip = CompositeVideoClip([img_clip, text_clip])
+
                 # Add audio if available
                 if audio_paths and i < len(audio_paths) and os.path.exists(audio_paths[i]):
                     audio_clip = AudioFileClip(audio_paths[i])
@@ -361,6 +378,42 @@ class VideoGenerator:
         except Exception as e:
             logger.error(f"Error creating slideshow: {e}")
             return None
+
+    def create_slideshow_from_segments(self,
+                                       segments: List[dict],
+                                       output_filename: str = "slideshow.mp4") -> Optional[str]:
+        """Create a slideshow video from segment metadata."""
+        image_paths = [seg.get("image") for seg in segments]
+        audio_paths = [seg.get("audio") for seg in segments]
+        texts = [seg.get("overlay", "") for seg in segments]
+        return self.create_slideshow_video(image_paths, audio_paths, output_filename, texts)
+
+    def validate_narration_sync(self, segments: List[dict]) -> List[dict]:
+        """Transcribe audio segments and verify destination names appear."""
+        results = []
+        try:
+            import speech_recognition as sr
+        except Exception:
+            logger.warning("speech_recognition not available; skipping validation")
+            return results
+
+        recognizer = sr.Recognizer()
+        for seg in segments:
+            if seg.get("type") != "destination" or not seg.get("audio"):
+                continue
+            expected = str(seg.get("meta", "")).lower()
+            try:
+                with sr.AudioFile(seg["audio"]) as source:
+                    audio = recognizer.record(source)
+                transcript = recognizer.recognize_google(audio)
+            except Exception:
+                transcript = ""
+            results.append({
+                "destination": expected,
+                "transcript": transcript,
+                "match": expected in transcript.lower()
+            })
+        return results
     
     def cleanup_temp_files(self, temp_paths: List[str]):
         """Clean up temporary processed files."""

@@ -24,6 +24,7 @@ Transform your boring booking PDFs into **fun 30-second travel videos**! This pr
 - **Placeholder Images**: Generated visualizations and timelines
 - **Text-to-Speech**: Natural narration generation
 - **Video Compilation**: Professional MP4 output
+- **Narration Sync**: Destination-specific narration with dynamically looked-up landmark images and optional sync validation
 - **CLI Interface**: Easy command-line usage
 
 ## 🏗️ Architecture
