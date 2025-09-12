@@ -24,6 +24,7 @@ Transform your boring booking PDFs into **fun 30-second travel videos**! This pr
 - **Placeholder Images**: Generated visualizations and timelines
 - **Text-to-Speech**: Natural narration generation
 - **Video Compilation**: Professional MP4 output
+- **Narration Sync**: Destination-specific narration with dynamically looked-up landmark images and optional sync validation
 - **CLI Interface**: Easy command-line usage
 
 ## 🏗️ Architecture
@@ -395,6 +396,27 @@ We **deliberately chose NOT to use LLMs** for several important reasons:
 - **Video**: Pure Python video editing (MoviePy)
 
 **Result**: Professional-quality videos at $0 cost with complete privacy!
+
+## 💸 AWS Cost Estimation
+
+Use the `cost_estimator.py` helper to approximate infrastructure expenses when
+running at scale. It factors in:
+
+- **High-resolution video** – larger files increase S3 storage and data transfer
+  fees.
+- **Neural voices** – higher quality text-to-speech incurs higher per-character
+  pricing compared to standard voices.
+- **Additional egress** – each extra download of a video raises data transfer
+  costs.
+
+Example:
+
+```bash
+python cost_estimator.py --videos 10000 --video-mb 20 --voice neural --downloads 3
+```
+
+Adjust the parameters to see how these factors influence per-video and daily
+cost totals.
 
 ## 🔮 Future Enhancements
 
