@@ -382,11 +382,95 @@ class VideoGenerator:
     def create_slideshow_from_segments(self,
                                        segments: List[dict],
                                        output_filename: str = "slideshow.mp4") -> Optional[str]:
-        """Create a slideshow video from segment metadata."""
-        image_paths = [seg.get("image") for seg in segments]
-        audio_paths = [seg.get("audio") for seg in segments]
-        texts = [seg.get("overlay", "") for seg in segments]
-        return self.create_slideshow_video(image_paths, audio_paths, output_filename, texts)
+        """Create a slideshow video from segment metadata.
+
+        If a segment of type ``"summary"`` is present, it will be rendered
+        as the first clip using ``create_title_sequence``.
+        """
+        try:
+            if not segments:
+                logger.error("No segments provided for slideshow")
+                return None
+
+            clips: List[VideoClip] = []
+
+            # Handle summary segment if present
+            summary_seg = None
+            other_segments: List[dict] = []
+            for seg in segments:
+                if seg.get("type") == "summary" and summary_seg is None:
+                    summary_seg = seg
+                else:
+                    other_segments.append(seg)
+
+            if summary_seg:
+                title_text = summary_seg.get("overlay") or summary_seg.get("text") or ""
+                summary_clip = self.create_title_sequence(title_text)
+                if summary_seg.get("audio"):
+                    summary_clip = self.sync_audio_with_video(summary_clip, summary_seg["audio"])
+                clips.append(summary_clip)
+
+            # Build clips for remaining segments similar to create_slideshow_video
+            if not other_segments:
+                logger.warning("Only summary segment provided; nothing else to render")
+            for i, seg in enumerate(other_segments):
+                image_path = seg.get("image")
+                text = seg.get("overlay", "")
+                audio_path = seg.get("audio")
+
+                duration = self.timing_settings['image_duration']
+                audio_clip = None
+                if audio_path and os.path.exists(audio_path):
+                    try:
+                        audio_clip = AudioFileClip(audio_path)
+                        duration = audio_clip.duration
+                    except Exception:
+                        audio_clip = None
+
+                processed_image = self.prepare_image(image_path) if image_path else None
+                img_clip = ImageClip(processed_image).set_duration(duration) if processed_image else ColorClip(
+                    size=self.video_settings['resolution'], color=(0, 0, 0), duration=duration
+                )
+
+                # Add transitions
+                if i > 0 or summary_seg:
+                    img_clip = img_clip.fx(fadein, self.timing_settings['transition_duration'])
+                if i < len(other_segments) - 1:
+                    img_clip = img_clip.fx(fadeout, self.timing_settings['transition_duration'])
+
+                if text and text.strip():
+                    text_clip = self.create_text_clip(text, duration, position=('center', 'bottom'))
+                    if text_clip:
+                        img_clip = CompositeVideoClip([img_clip, text_clip])
+
+                if audio_clip:
+                    img_clip = img_clip.set_audio(audio_clip)
+
+                clips.append(img_clip)
+
+            if not clips:
+                logger.error("No clips created for slideshow")
+                return None
+
+            final_video = concatenate_videoclips(clips)
+            final_video = final_video.set_fps(self.video_settings['fps'])
+
+            output_path = str(self.output_dir / output_filename)
+            logger.info(f"Creating slideshow video: {output_path}")
+            final_video.write_videofile(
+                output_path,
+                codec=self.video_settings['codec'],
+                audio_codec=self.video_settings['audio_codec'],
+                verbose=False,
+                logger=None,
+            )
+            final_video.close()
+            logger.info(f"Slideshow created successfully: {output_path}")
+            return output_path
+
+        except Exception as e:
+            logger.error(f"Error creating slideshow: {e}")
+            return None
 
     def validate_narration_sync(self, segments: List[dict]) -> List[dict]:
         """Transcribe audio segments and verify destination names appear."""

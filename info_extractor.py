@@ -56,6 +56,9 @@ class ItineraryData:
     destinations: List[str] = field(default_factory=list)
     dates: List[str] = field(default_factory=list)
     confirmation_numbers: List[str] = field(default_factory=list)
+    package_name: Optional[str] = None
+    total_days: Optional[int] = None
+    total_nights: Optional[int] = None
 
 
 class InfoExtractor:
@@ -644,27 +647,56 @@ class InfoExtractor:
     def extract_confirmation_numbers(self, text: str) -> List[str]:
         """Extract confirmation/reference numbers from text."""
         confirmations = []
-        
+
         for pattern in self.confirmation_patterns:
             matches = re.finditer(pattern, text, re.IGNORECASE)
             for match in matches:
                 conf_num = match.group(1) if len(match.groups()) >= 1 else match.group(0)
                 if conf_num and len(conf_num) >= 6 and conf_num not in confirmations:
                     confirmations.append(conf_num)
-        
+
         return confirmations
-    
+
+    def extract_trip_summary(self, text: str) -> Dict[str, Any]:
+        """Extract package name and trip duration from text."""
+        summary = {
+            "package_name": None,
+            "total_days": None,
+            "total_nights": None,
+        }
+
+        # Pattern like "Paris Getaway – 5 Days / 4 Nights"
+        summary_pattern = re.compile(
+            r"(?P<name>.+?)\s*[\-\u2013\u2014]\s*(?P<days>\d+)\s*Days?\s*/\s*(?P<nights>\d+)\s*Nights?",
+            re.IGNORECASE,
+        )
+
+        match = summary_pattern.search(text)
+        if match:
+            summary["package_name"] = match.group("name").strip()
+            try:
+                summary["total_days"] = int(match.group("days"))
+                summary["total_nights"] = int(match.group("nights"))
+            except ValueError:
+                pass
+
+        return summary
+
     def extract_all(self, text: str) -> ItineraryData:
         """Extract all information from PDF text."""
         logger.info("Extracting itinerary information from text")
-        
+
         itinerary = ItineraryData()
         itinerary.flights = self.extract_flights(text)
         itinerary.hotels = self.extract_hotels(text)
         itinerary.dates = self.extract_dates(text)
         itinerary.destinations = self.extract_locations(text)
         itinerary.confirmation_numbers = self.extract_confirmation_numbers(text)
-        
+        summary = self.extract_trip_summary(text)
+        itinerary.package_name = summary.get("package_name")
+        itinerary.total_days = summary.get("total_days")
+        itinerary.total_nights = summary.get("total_nights")
+
         logger.info(f"Extracted {len(itinerary.flights)} flights, {len(itinerary.hotels)} hotels")
-        
+
         return itinerary

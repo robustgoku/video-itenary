@@ -269,15 +269,40 @@ class ItineraryNarrationGenerator:
         """
         segments: List[dict] = []
 
+        # Summary
+        if (
+            getattr(itinerary_data, "package_name", None)
+            and getattr(itinerary_data, "total_days", None)
+            and getattr(itinerary_data, "total_nights", None)
+        ):
+            summary_overlay = (
+                f"{itinerary_data.package_name} – {itinerary_data.total_days} Days / "
+                f"{itinerary_data.total_nights} Nights"
+            )
+            summary_audio = self.tts.generate_audio(
+                summary_overlay, "summary_narration.wav"
+            )
+            if summary_audio:
+                segments.append(
+                    {
+                        "type": "summary",
+                        "text": summary_overlay,
+                        "audio": summary_audio,
+                        "overlay": summary_overlay,
+                    }
+                )
+
         # Intro
         intro_script = self.create_intro_script(len(itinerary_data.destinations))
         intro_audio = self.tts.generate_audio(intro_script, "intro_narration.wav")
         if intro_audio:
-            segments.append({
-                "type": "intro",
-                "text": intro_script,
-                "audio": intro_audio
-            })
+            segments.append(
+                {
+                    "type": "intro",
+                    "text": intro_script,
+                    "audio": intro_audio,
+                }
+            )
 
         # Flights
         for i, flight in enumerate(itinerary_data.flights):
