@@ -383,9 +383,13 @@ class VideoGenerator:
                                        segments: List[dict],
                                        output_filename: str = "slideshow.mp4") -> Optional[str]:
         """Create a slideshow video from segment metadata."""
-        image_paths = [seg.get("image") for seg in segments]
-        audio_paths = [seg.get("audio") for seg in segments]
-        texts = [seg.get("overlay", "") for seg in segments]
+        # Ensure the summary card appears first
+        ordered_segments = sorted(
+            segments, key=lambda s: 0 if s.get("type") == "summary" else 1
+        )
+        image_paths = [seg.get("image") for seg in ordered_segments]
+        audio_paths = [seg.get("audio") for seg in ordered_segments]
+        texts = [seg.get("overlay", "") for seg in ordered_segments]
         return self.create_slideshow_video(image_paths, audio_paths, output_filename, texts)
 
     def validate_narration_sync(self, segments: List[dict]) -> List[dict]:

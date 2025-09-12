@@ -3,7 +3,7 @@ Information Extractor for parsing booking details from PDF text.
 """
 
 import re
-from typing import Dict, List, Optional, Any
+from typing import Dict, List, Optional, Any, Tuple
 from dataclasses import dataclass, field
 from datetime import datetime
 from dateutil.parser import parse as parse_date
@@ -54,8 +54,12 @@ class ItineraryData:
     hotels: List[HotelInfo] = field(default_factory=list)
     car_rentals: List[CarRentalInfo] = field(default_factory=list)
     destinations: List[str] = field(default_factory=list)
+    destination_days: List[int] = field(default_factory=list)
     dates: List[str] = field(default_factory=list)
     confirmation_numbers: List[str] = field(default_factory=list)
+    package_name: Optional[str] = None
+    total_days: Optional[int] = None
+    total_nights: Optional[int] = None
 
 
 class InfoExtractor:
@@ -640,7 +644,66 @@ class InfoExtractor:
             return None
             
         return name
-    
+
+    def extract_day_destinations(self, text: str) -> Tuple[List[str], List[int]]:
+        """Extract destinations along with their day indices from headings.
+
+        Looks for patterns like "Day 1 - Paris" and returns two parallel
+        lists: the destination names and their associated day numbers.
+        """
+        pattern = r'Day\s*(\d+)\s*[-\u2013:]+\s*([^\n]+)'
+        destinations: List[str] = []
+        days: List[int] = []
+
+        for match in re.finditer(pattern, text, re.IGNORECASE):
+            day_num = int(match.group(1))
+            name_part = match.group(2).strip()
+
+            # Stop at additional separators if present
+            name_part = re.split(r'[-\u2013:]', name_part)[0].strip()
+            clean_name = self._clean_destination_name(name_part)
+            if clean_name:
+                destinations.append(clean_name)
+                days.append(day_num)
+
+        # Preserve chronological order based on day numbers
+        combined = sorted(zip(days, destinations), key=lambda x: x[0])
+        if combined:
+            days, destinations = zip(*combined)
+            return list(destinations), list(days)
+        return [], []
+
+    def extract_package_details(self, text: str) -> Tuple[Optional[str], Optional[int], Optional[int]]:
+        """Extract package name and total days/nights from text."""
+        package_name = None
+        total_days = None
+        total_nights = None
+
+        # Package name
+        pkg_match = re.search(r'Package(?:\s+Name)?[:\s]+([^\n]+)', text, re.IGNORECASE)
+        if pkg_match:
+            package_name = pkg_match.group(1).strip()
+
+        # Total days and nights patterns
+        dn_patterns = [
+            r'(\d+)\s*Day(?:s)?\s*/\s*(\d+)\s*Night(?:s)?',
+            r'(\d+)\s*Night(?:s)?\s*/\s*(\d+)\s*Day(?:s)?',
+            r'(\d+)\s*Day(?:s)?\s*(?:and|&)\s*(\d+)\s*Night(?:s)?',
+        ]
+        for pat in dn_patterns:
+            m = re.search(pat, text, re.IGNORECASE)
+            if m:
+                first, second = int(m.group(1)), int(m.group(2))
+                if 'night' in pat.lower().split('/')[0]:
+                    total_nights, total_days = first, second
+                elif 'night' in pat.lower().split('/')[-1]:
+                    total_days, total_nights = first, second
+                else:
+                    total_days, total_nights = first, second
+                break
+
+        return package_name, total_days, total_nights
+
     def extract_confirmation_numbers(self, text: str) -> List[str]:
         """Extract confirmation/reference numbers from text."""
         confirmations = []
@@ -662,8 +725,21 @@ class InfoExtractor:
         itinerary.flights = self.extract_flights(text)
         itinerary.hotels = self.extract_hotels(text)
         itinerary.dates = self.extract_dates(text)
-        itinerary.destinations = self.extract_locations(text)
+
+        # Destinations with day indices
+        dests, days = self.extract_day_destinations(text)
+        if not dests:
+            dests = self.extract_locations(text)
+            days = list(range(1, len(dests) + 1))
+        itinerary.destinations = dests
+        itinerary.destination_days = days
+
         itinerary.confirmation_numbers = self.extract_confirmation_numbers(text)
+
+        pkg, t_days, t_nights = self.extract_package_details(text)
+        itinerary.package_name = pkg
+        itinerary.total_days = t_days
+        itinerary.total_nights = t_nights
         
         logger.info(f"Extracted {len(itinerary.flights)} flights, {len(itinerary.hotels)} hotels")
         

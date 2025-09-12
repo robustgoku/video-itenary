@@ -157,7 +157,8 @@ class ContentAugmenter:
             if seg_type == "destination":
                 destination = seg.get("meta") or seg.get("text", "")
                 seg["image"] = self.get_destination_image(destination)
-                seg["overlay"] = destination
+                day = seg.get("day")
+                seg["overlay"] = f"Day {day}: {destination}" if day is not None else destination
             elif seg_type == "flight":
                 flight = seg.get("meta")
                 label = getattr(flight, "flight_number", seg.get("text", ""))
@@ -168,6 +169,11 @@ class ContentAugmenter:
                 name = getattr(hotel, "name", seg.get("text", ""))
                 seg["image"] = self.get_hotel_image(name)
                 seg["overlay"] = getattr(hotel, "city", "")
+            elif seg_type == "summary":
+                meta = seg.get("meta", {})
+                title = meta.get("package_name", "Trip Summary")
+                seg["image"] = self.create_placeholder_image(title)
+                seg["overlay"] = title
             else:
                 seg["image"] = self.create_placeholder_image("Travel")
                 seg["overlay"] = ""

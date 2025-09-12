@@ -269,6 +269,33 @@ class ItineraryNarrationGenerator:
         """
         segments: List[dict] = []
 
+        # Summary segment
+        summary_parts = []
+        if getattr(itinerary_data, "package_name", None):
+            summary_parts.append(itinerary_data.package_name)
+        dn_parts = []
+        if getattr(itinerary_data, "total_days", None):
+            dn_parts.append(f"{itinerary_data.total_days} days")
+        if getattr(itinerary_data, "total_nights", None):
+            dn_parts.append(f"{itinerary_data.total_nights} nights")
+        if dn_parts:
+            summary_parts.append(" / ".join(dn_parts))
+        if itinerary_data.destinations:
+            summary_parts.append(", ".join(itinerary_data.destinations))
+        summary_script = " - ".join(summary_parts) if summary_parts else "Your trip summary"
+        summary_audio = self.tts.generate_audio(summary_script, "summary_narration.wav")
+        if summary_audio:
+            segments.append({
+                "type": "summary",
+                "text": summary_script,
+                "audio": summary_audio,
+                "meta": {
+                    "package_name": getattr(itinerary_data, "package_name", None),
+                    "total_days": getattr(itinerary_data, "total_days", None),
+                    "total_nights": getattr(itinerary_data, "total_nights", None),
+                }
+            })
+
         # Intro
         intro_script = self.create_intro_script(len(itinerary_data.destinations))
         intro_audio = self.tts.generate_audio(intro_script, "intro_narration.wav")
@@ -305,14 +332,18 @@ class ItineraryNarrationGenerator:
 
         # Destinations
         for i, destination in enumerate(itinerary_data.destinations):
+            day_idx = (itinerary_data.destination_days[i]
+                       if i < len(itinerary_data.destination_days)
+                       else i + 1)
             dest_script = self.create_destination_script(destination)
-            dest_audio = self.tts.generate_audio(dest_script, f"destination_{i}_narration.wav")
+            dest_audio = self.tts.generate_audio(dest_script, f"destination_{day_idx}_narration.wav")
             if dest_audio:
                 segments.append({
                     "type": "destination",
                     "text": dest_script,
                     "audio": dest_audio,
-                    "meta": destination
+                    "meta": destination,
+                    "day": day_idx
                 })
 
         # Conclusion
