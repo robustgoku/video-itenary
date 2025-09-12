@@ -397,6 +397,27 @@ We **deliberately chose NOT to use LLMs** for several important reasons:
 
 **Result**: Professional-quality videos at $0 cost with complete privacy!
 
+## 💸 AWS Cost Estimation
+
+Use the `cost_estimator.py` helper to approximate infrastructure expenses when
+running at scale. It factors in:
+
+- **High-resolution video** – larger files increase S3 storage and data transfer
+  fees.
+- **Neural voices** – higher quality text-to-speech incurs higher per-character
+  pricing compared to standard voices.
+- **Additional egress** – each extra download of a video raises data transfer
+  costs.
+
+Example:
+
+```bash
+python cost_estimator.py --videos 10000 --video-mb 20 --voice neural --downloads 3
+```
+
+Adjust the parameters to see how these factors influence per-video and daily
+cost totals.
+
 ## 🔮 Future Enhancements
 
 ### ✅ **Completed in Enhanced Version**
