@@ -12,6 +12,7 @@ import io
 import base64
 import tempfile
 import os
+import time
 
 logger = logging.getLogger(__name__)
 
@@ -31,8 +32,18 @@ class ContentAugmenter:
         self.placeholder_images = {}
 
         # Cache for dynamically looked-up landmarks so repeated destinations
-        # don't trigger additional network requests.
-        self.landmark_cache: Dict[str, Optional[str]] = {}
+        # don't trigger additional network requests. Cache entries include a
+        # timestamp so they can expire after a TTL. The cache is persisted to
+        # disk between runs.
+        self.landmark_cache: Dict[str, Dict[str, Any]] = {}
+        self.cache_ttl = 60 * 60 * 24 * 7  # one week
+        self.cache_path = self.output_dir / "landmark_cache.json"
+        if self.cache_path.exists():
+            try:
+                with open(self.cache_path, "r", encoding="utf-8") as f:
+                    self.landmark_cache = json.load(f)
+            except Exception as e:
+                logger.warning(f"Failed to load landmark cache: {e}")
     
     def create_placeholder_image(self, text: str, width: int = 800, height: int = 600, 
                                 color: tuple = (70, 130, 180)) -> str:
@@ -71,10 +82,14 @@ class ContentAugmenter:
         Uses Wikipedia's open search API to retrieve a landmark name so that
         visuals can be labeled more accurately. Results are cached to minimize
         repeated requests. Returns ``None`` if no landmark can be identified or
-        if the request fails.
+        if the request fails. Cached entries expire after ``cache_ttl`` seconds.
         """
-        if destination in self.landmark_cache:
-            return self.landmark_cache[destination]
+        now = time.time()
+        cached = self.landmark_cache.get(destination)
+        if cached:
+            ts = cached.get("timestamp", 0)
+            if now - ts < self.cache_ttl:
+                return cached.get("landmark")
 
         try:
             response = requests.get(
@@ -92,13 +107,24 @@ class ContentAugmenter:
                 data = response.json()
                 if isinstance(data, list) and len(data) > 1 and data[1]:
                     landmark = data[1][0]
-                    self.landmark_cache[destination] = landmark
+                    self.landmark_cache[destination] = {
+                        "landmark": landmark,
+                        "timestamp": now,
+                    }
                     return landmark
         except Exception as e:
             logger.warning(f"Landmark lookup failed for {destination}: {e}")
 
-        self.landmark_cache[destination] = None
+        self.landmark_cache[destination] = {"landmark": None, "timestamp": now}
         return None
+
+    def save_cache(self) -> None:
+        """Persist the landmark cache to disk."""
+        try:
+            with open(self.cache_path, "w", encoding="utf-8") as f:
+                json.dump(self.landmark_cache, f)
+        except Exception as e:
+            logger.warning(f"Failed to save landmark cache: {e}")
     
     def get_destination_image(self, destination: str) -> Optional[str]:
         """Get or create an image for a destination."""
@@ -172,6 +198,8 @@ class ContentAugmenter:
                 seg["image"] = self.create_placeholder_image("Travel")
                 seg["overlay"] = ""
 
+        # Persist any newly discovered landmarks
+        self.save_cache()
         return segments
     
     def create_route_map(self, origin: str, destination: str) -> Optional[str]:
