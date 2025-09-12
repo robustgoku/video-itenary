@@ -157,7 +157,7 @@ class ContentAugmenter:
             if seg_type == "destination":
                 destination = seg.get("meta") or seg.get("text", "")
                 seg["image"] = self.get_destination_image(destination)
-                seg["overlay"] = destination
+                seg["overlay"] = f"Day {seg['day']}: {destination}"
             elif seg_type == "flight":
                 flight = seg.get("meta")
                 label = getattr(flight, "flight_number", seg.get("text", ""))
