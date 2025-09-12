@@ -35,6 +35,10 @@ class ContentAugmenter:
         # Cache for dynamically looked-up landmarks so repeated destinations
         # don't trigger additional network requests. Entries include a timestamp
         # so they expire after a TTL and persist between runs.
+        # don't trigger additional network requests. Cache entries include a
+        # timestamp so they can expire after a TTL. The cache is persisted to
+        # disk between runs.
+        
         self.landmark_cache: Dict[str, Dict[str, Any]] = {}
         self.cache_ttl = 60 * 60 * 24 * 7  # one week
         self.cache_path = self.output_dir / "landmark_cache.json"
@@ -120,11 +124,12 @@ class ContentAugmenter:
         return None
 
     def save_cache(self) -> None:
-        """Persist landmark cache to disk."""
+        """Persist the landmark cache to disk."""
         try:
-            self.cache_path.write_text(json.dumps(self.landmark_cache))
+            with open(self.cache_path, "w", encoding="utf-8") as f:
+                json.dump(self.landmark_cache, f)
         except Exception as e:
-            logger.warning(f"Could not save landmark cache: {e}")
+            logger.warning(f"Failed to save landmark cache: {e}")
     
     def get_destination_image(self, destination: str) -> Tuple[Optional[str], Optional[str]]:
         """Get or create an image for a destination and return (path, label)."""
@@ -147,6 +152,7 @@ class ContentAugmenter:
 
         image_path = self.create_placeholder_image(
             f"📍 {label}",
+
             color=(34, 139, 34)  # Forest green
         )
         self.placeholder_images[destination] = image_path

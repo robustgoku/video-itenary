@@ -282,6 +282,7 @@ class ItineraryNarrationGenerator:
         """
         segments: List[dict] = []
 
+
         # Summary/Title card
         summary_parts = []
         if itinerary_data.package_name:
@@ -311,6 +312,7 @@ class ItineraryNarrationGenerator:
             "audio": intro_audio
         })
 
+
         # Flights
         for i, flight in enumerate(itinerary_data.flights):
             flight_script = self.create_flight_script(flight)
@@ -325,6 +327,7 @@ class ItineraryNarrationGenerator:
                 "audio": flight_audio,
                 "meta": flight
             })
+
 
         # Hotels
         for i, hotel in enumerate(itinerary_data.hotels):

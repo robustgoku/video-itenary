@@ -392,6 +392,7 @@ class VideoGenerator:
     def create_slideshow_from_segments(self,
                                        segments: List[dict],
                                        output_filename: str = "slideshow.mp4") -> Optional[str]:
+
         """Create a slideshow video from segment metadata.
 
         Supports both static images and pre-downloaded video clips. Each
