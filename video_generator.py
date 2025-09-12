@@ -386,7 +386,7 @@ class VideoGenerator:
         image_paths = [seg.get("image") for seg in segments]
         audio_paths = [seg.get("audio") for seg in segments]
         texts = [seg.get("overlay", "") for seg in segments]
-        return self.create_slideshow_video(image_paths, audio_paths, output_filename, texts)
+        return self.create_slideshow_video(image_paths, audio_paths, output_filename, texts=texts)
 
     def validate_narration_sync(self, segments: List[dict]) -> List[dict]:
         """Transcribe audio segments and verify destination names appear."""

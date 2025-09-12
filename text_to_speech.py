@@ -312,7 +312,8 @@ class ItineraryNarrationGenerator:
                     "type": "destination",
                     "text": dest_script,
                     "audio": dest_audio,
-                    "meta": destination
+                    "meta": destination,
+                    "day": i + 1
                 })
 
         # Conclusion
