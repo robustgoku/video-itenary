@@ -18,14 +18,20 @@ Transform your boring booking PDFs into **fun 30-second travel videos**! This pr
 - **⚡ Fast Processing**: Optimized timeline for quick, engaging content
 - **🔐 .env File Support**: Easy API key management
 
-### 📊 **Basic Version** (main.py)  
+### 📊 **Basic Version** (main.py)
 - **PDF Parsing**: Extract text using multiple parsing libraries
 - **Smart Extraction**: Regex patterns for flights, hotels, dates, locations
 - **Placeholder Images**: Generated visualizations and timelines
 - **Text-to-Speech**: Natural narration generation
 - **Video Compilation**: Professional MP4 output
 - **Narration Sync**: Destination-specific narration with dynamically looked-up landmark images and optional sync validation
+- **Itinerary Overlays**: Automatic package title card, day-numbered captions, and landmark labels
+- **Stock Clips**: Uses cached Wikipedia landmarks and optional Pexels video downloads for high-quality visuals
 - **CLI Interface**: Easy command-line usage
+
+### 📁 Sample Set
+
+Reference outputs live in `Sample-Set/` (folders `1/`, `2/`, `3/`) pairing PDFs with the videos they should produce. Run `python sample_learning_system.py` to analyze these examples and extract narrative/visual patterns.
 
 ## 🏗️ Architecture
 
