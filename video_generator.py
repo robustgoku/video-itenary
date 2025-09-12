@@ -298,10 +298,10 @@ class VideoGenerator:
                               image_paths: List[str],
                               audio_paths: List[str] = None,
                               output_filename: str = "slideshow.mp4",
-                              texts: List[str] = None) -> Optional[str]:
+                              overlays: List[str] = None) -> Optional[str]:
         """Create a slideshow-style video with synchronized audio segments.
 
-        Optionally overlay text for each image when ``texts`` is provided.
+        Optionally overlay text for each image when ``overlays`` is provided.
         """
         
         try:
@@ -312,10 +312,10 @@ class VideoGenerator:
             clips = []
             current_time = 0
             
-            if not texts:
-                texts = [""] * len(image_paths)
+            if not overlays:
+                overlays = [""] * len(image_paths)
 
-            for i, (image_path, text) in enumerate(zip(image_paths, texts)):
+            for i, (image_path, overlay_text) in enumerate(zip(image_paths, overlays)):
                 # Determine duration based on audio if available
                 duration = self.timing_settings['image_duration']
                 
@@ -338,9 +338,9 @@ class VideoGenerator:
                     img_clip = img_clip.fx(fadeout, self.timing_settings['transition_duration'])
                 
                 # Add text overlay if provided
-                if text and text.strip():
+                if overlay_text and overlay_text.strip():
                     text_clip = self.create_text_clip(
-                        text,
+                        overlay_text,
                         duration,
                         position=('center', 'bottom')
                     )
@@ -385,8 +385,8 @@ class VideoGenerator:
         """Create a slideshow video from segment metadata."""
         image_paths = [seg.get("image") for seg in segments]
         audio_paths = [seg.get("audio") for seg in segments]
-        texts = [seg.get("overlay", "") for seg in segments]
-        return self.create_slideshow_video(image_paths, audio_paths, output_filename, texts)
+        overlays = [seg.get("overlay", "") for seg in segments]
+        return self.create_slideshow_video(image_paths, audio_paths, output_filename, overlays)
 
     def validate_narration_sync(self, segments: List[dict]) -> List[dict]:
         """Transcribe audio segments and verify destination names appear."""

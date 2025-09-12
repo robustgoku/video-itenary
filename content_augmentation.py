@@ -4,7 +4,7 @@ Content Augmentation module for adding images, maps, and visual content.
 
 import requests
 import json
-from typing import List, Optional, Dict, Any
+from typing import List, Optional, Dict, Any, Tuple
 from pathlib import Path
 import logging
 from PIL import Image, ImageDraw, ImageFont
@@ -100,8 +100,8 @@ class ContentAugmenter:
         self.landmark_cache[destination] = None
         return None
     
-    def get_destination_image(self, destination: str) -> Optional[str]:
-        """Get or create an image for a destination."""
+    def get_destination_image(self, destination: str) -> Optional[Tuple[str, str]]:
+        """Get or create an image for a destination along with its overlay label."""
         if destination in self.placeholder_images:
             return self.placeholder_images[destination]
 
@@ -120,8 +120,8 @@ class ContentAugmenter:
             label,
             color=(34, 139, 34)  # Forest green
         )
-        self.placeholder_images[destination] = image_path
-        return image_path
+        self.placeholder_images[destination] = (image_path, label)
+        return image_path, label
     
     def get_hotel_image(self, hotel_name: str) -> Optional[str]:
         """Get or create an image for a hotel."""
@@ -156,8 +156,12 @@ class ContentAugmenter:
 
             if seg_type == "destination":
                 destination = seg.get("meta") or seg.get("text", "")
-                seg["image"] = self.get_destination_image(destination)
-                seg["overlay"] = destination
+                image_path, label = self.get_destination_image(destination)
+                seg["image"] = image_path
+                if self.landmark_cache.get(destination):
+                    seg["overlay"] = label
+                else:
+                    seg["overlay"] = destination
             elif seg_type == "flight":
                 flight = seg.get("meta")
                 label = getattr(flight, "flight_number", seg.get("text", ""))
