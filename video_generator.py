@@ -6,6 +6,7 @@ from moviepy.editor import VideoClip, ImageClip, TextClip, ColorClip, CompositeV
 from moviepy.video.fx.fadein import fadein
 from moviepy.video.fx.fadeout import fadeout
 import os
+import json
 from pathlib import Path
 from typing import List, Optional, Dict, Any, Tuple
 import logging
@@ -382,11 +383,31 @@ class VideoGenerator:
     def create_slideshow_from_segments(self,
                                        segments: List[dict],
                                        output_filename: str = "slideshow.mp4") -> Optional[str]:
-        """Create a slideshow video from segment metadata."""
+        """Create a slideshow video from segment metadata and validate narration sync."""
         image_paths = [seg.get("image") for seg in segments]
         audio_paths = [seg.get("audio") for seg in segments]
         texts = [seg.get("overlay", "") for seg in segments]
-        return self.create_slideshow_video(image_paths, audio_paths, output_filename, texts)
+        output_path = self.create_slideshow_video(image_paths, audio_paths, output_filename, texts)
+
+        # Validate narration sync and store results
+        validation_results = self.validate_narration_sync(segments)
+        report_path = None
+        if output_path:
+            try:
+                report_path = Path(output_path).with_suffix(".validation.json")
+                with open(report_path, "w", encoding="utf-8") as f:
+                    json.dump(validation_results, f, indent=2)
+                logger.info(f"Validation results saved to {report_path}")
+            except Exception as e:
+                logger.warning(f"Could not save validation results: {e}")
+
+        if any(not r.get("match", False) for r in validation_results):
+            logger.error("Narration sync validation failed")
+            if report_path:
+                raise ValueError(f"Narration sync validation failed. See {report_path}")
+            raise ValueError("Narration sync validation failed")
+
+        return output_path
 
     def validate_narration_sync(self, segments: List[dict]) -> List[dict]:
         """Transcribe audio segments and verify destination names appear."""
