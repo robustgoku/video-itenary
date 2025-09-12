@@ -56,6 +56,8 @@ class ItineraryData:
     destinations: List[str] = field(default_factory=list)
     dates: List[str] = field(default_factory=list)
     confirmation_numbers: List[str] = field(default_factory=list)
+    total_days: Optional[int] = None
+    total_nights: Optional[int] = None
 
 
 class InfoExtractor:
@@ -468,6 +470,53 @@ class InfoExtractor:
                         dates.append(date_str)
         
         return sorted(dates)
+
+    def compute_duration_from_dates(self, dates: List[str]) -> Optional[Dict[str, int]]:
+        """Compute trip duration (days and nights) from a list of dates."""
+        if not dates or len(dates) < 2:
+            return None
+
+        try:
+            start = parse_date(dates[0])
+            end = parse_date(dates[-1])
+            delta = (end - start).days
+            if delta < 0:
+                return None
+
+            nights = delta
+            days = nights + 1
+            return {"total_days": days, "total_nights": nights}
+        except Exception as e:
+            logger.warning(f"Failed to compute duration from dates: {e}")
+            return None
+
+    def extract_duration_counts(self, text: str) -> Dict[str, Optional[int]]:
+        """Extract explicit day/night counts from text if available."""
+        patterns = [
+            r'(\d+)\s*(?:days?|d)\s*/\s*(\d+)\s*(?:nights?|n)',
+            r'(\d+)\s*(?:days?|d)\s*(\d+)\s*(?:nights?|n)',
+        ]
+
+        for pattern in patterns:
+            match = re.search(pattern, text, re.IGNORECASE)
+            if match:
+                return {
+                    'total_days': int(match.group(1)),
+                    'total_nights': int(match.group(2))
+                }
+
+        days_match = re.search(r'(\d+)\s*days?', text, re.IGNORECASE)
+        nights_match = re.search(r'(\d+)\s*nights?', text, re.IGNORECASE)
+
+        days = int(days_match.group(1)) if days_match else None
+        nights = int(nights_match.group(1)) if nights_match else None
+
+        if days is not None and nights is None:
+            nights = max(days - 1, 0)
+        if nights is not None and days is None:
+            days = nights + 1
+
+        return {'total_days': days, 'total_nights': nights}
     
     def extract_locations(self, text: str) -> List[str]:
         """Extract INTELLIGENT destinations - parse itinerary structure and global destinations."""
@@ -664,6 +713,23 @@ class InfoExtractor:
         itinerary.dates = self.extract_dates(text)
         itinerary.destinations = self.extract_locations(text)
         itinerary.confirmation_numbers = self.extract_confirmation_numbers(text)
+
+        # Determine trip duration
+        duration = self.extract_duration_counts(text)
+        if duration['total_days'] is None or duration['total_nights'] is None:
+            computed = self.compute_duration_from_dates(itinerary.dates)
+            if computed:
+                duration = {
+                    'total_days': duration['total_days'] or computed['total_days'],
+                    'total_nights': duration['total_nights'] or computed['total_nights'],
+                }
+        itinerary.total_days = duration['total_days']
+        itinerary.total_nights = duration['total_nights']
+
+        if itinerary.total_days or itinerary.total_nights:
+            logger.info(
+                f"Trip duration: {itinerary.total_days or '?'} days / {itinerary.total_nights or '?'} nights"
+            )
         
         logger.info(f"Extracted {len(itinerary.flights)} flights, {len(itinerary.hotels)} hotels")
         

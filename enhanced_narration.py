@@ -299,11 +299,18 @@ class EnhancedNarrationGenerator:
         # Try to extract days/nights
         days_match = re.search(r"(\d+)\s*days?", text, re.IGNORECASE)
         nights_match = re.search(r"(\d+)\s*nights?", text, re.IGNORECASE)
-        
+
         if days_match:
             days = days_match.group(1)
+        elif hasattr(itinerary_data, 'total_days') and itinerary_data.total_days:
+            days = str(itinerary_data.total_days)
+
         if nights_match:
             nights = nights_match.group(1)
+        elif hasattr(itinerary_data, 'total_nights') and itinerary_data.total_nights:
+            nights = str(itinerary_data.total_nights)
+        elif days and days.isdigit():
+            nights = str(max(int(days) - 1, 0))
             
         # Try to extract start date
         date_patterns = [
