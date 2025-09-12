@@ -3,7 +3,7 @@ Information Extractor for parsing booking details from PDF text.
 """
 
 import re
-from typing import Dict, List, Optional, Any
+from typing import Dict, List, Optional, Any, Tuple
 from dataclasses import dataclass, field
 from datetime import datetime
 from dateutil.parser import parse as parse_date
@@ -56,6 +56,9 @@ class ItineraryData:
     destinations: List[str] = field(default_factory=list)
     dates: List[str] = field(default_factory=list)
     confirmation_numbers: List[str] = field(default_factory=list)
+    package_name: Optional[str] = None
+    total_days: Optional[int] = None
+    total_nights: Optional[int] = None
 
 
 class InfoExtractor:
@@ -653,6 +656,54 @@ class InfoExtractor:
                     confirmations.append(conf_num)
         
         return confirmations
+
+    def extract_trip_summary(self, text: str) -> Tuple[Optional[str], Optional[int], Optional[int]]:
+        """Extract itinerary package name and duration if present.
+
+        Looks for patterns like ``"Paris Getaway - 5 Days / 4 Nights"``.
+        Returns a tuple of ``(package_name, total_days, total_nights)``.
+        """
+        package_name = None
+        total_days = None
+        total_nights = None
+
+        # Pattern: "Package - X Days / Y Nights"
+        summary_match = re.search(
+            r"(?P<name>[A-Za-z\s]+?)\s*[-\u2013]\s*(?P<days>\d+)\s*Days?\s*/\s*(?P<nights>\d+)\s*Nights?",
+            text,
+            re.IGNORECASE,
+        )
+        if summary_match:
+            package_name = summary_match.group("name").strip()
+            try:
+                total_days = int(summary_match.group("days"))
+                total_nights = int(summary_match.group("nights"))
+            except ValueError:
+                pass
+
+        # Fallback: standalone counts
+        if total_days is None:
+            days_match = re.search(r"(\d+)\s*Days?", text, re.IGNORECASE)
+            if days_match:
+                try:
+                    total_days = int(days_match.group(1))
+                except ValueError:
+                    pass
+        if total_nights is None:
+            nights_match = re.search(r"(\d+)\s*Nights?", text, re.IGNORECASE)
+            if nights_match:
+                try:
+                    total_nights = int(nights_match.group(1))
+                except ValueError:
+                    pass
+
+        if package_name is None:
+            # Use first non-empty line as package name
+            lines = [line.strip() for line in text.splitlines() if line.strip()]
+            if lines:
+                package_name = lines[0]
+
+        return package_name, total_days, total_nights
     
     def extract_all(self, text: str) -> ItineraryData:
         """Extract all information from PDF text."""
@@ -664,6 +715,10 @@ class InfoExtractor:
         itinerary.dates = self.extract_dates(text)
         itinerary.destinations = self.extract_locations(text)
         itinerary.confirmation_numbers = self.extract_confirmation_numbers(text)
+        pkg_name, days, nights = self.extract_trip_summary(text)
+        itinerary.package_name = pkg_name
+        itinerary.total_days = days
+        itinerary.total_nights = nights
         
         logger.info(f"Extracted {len(itinerary.flights)} flights, {len(itinerary.hotels)} hotels")
         

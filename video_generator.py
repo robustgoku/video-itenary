@@ -2,7 +2,16 @@
 Video Generator module for creating itinerary videos using MoviePy.
 """
 
-from moviepy.editor import VideoClip, ImageClip, TextClip, ColorClip, CompositeVideoClip, concatenate_videoclips, AudioFileClip
+from moviepy.editor import (
+    VideoClip,
+    ImageClip,
+    TextClip,
+    ColorClip,
+    CompositeVideoClip,
+    concatenate_videoclips,
+    AudioFileClip,
+    VideoFileClip,
+)
 from moviepy.video.fx.fadein import fadein
 from moviepy.video.fx.fadeout import fadeout
 import os
@@ -10,6 +19,7 @@ from pathlib import Path
 from typing import List, Optional, Dict, Any, Tuple
 import logging
 from PIL import Image
+import json
 
 logger = logging.getLogger(__name__)
 
@@ -294,11 +304,15 @@ class VideoGenerator:
             logger.error(f"Error creating video: {e}")
             return None
     
-    def create_slideshow_video(self, 
+    def create_slideshow_video(self,
                               image_paths: List[str],
                               audio_paths: List[str] = None,
-                              output_filename: str = "slideshow.mp4") -> Optional[str]:
-        """Create a slideshow-style video with synchronized audio segments."""
+                              output_filename: str = "slideshow.mp4",
+                              texts: List[str] = None) -> Optional[str]:
+        """Create a slideshow-style video with synchronized audio segments.
+
+        Optionally overlay text for each image when ``texts`` is provided.
+        """
         
         try:
             if not image_paths:
@@ -308,7 +322,10 @@ class VideoGenerator:
             clips = []
             current_time = 0
             
-            for i, image_path in enumerate(image_paths):
+            if not texts:
+                texts = [""] * len(image_paths)
+
+            for i, (image_path, text) in enumerate(zip(image_paths, texts)):
                 # Determine duration based on audio if available
                 duration = self.timing_settings['image_duration']
                 
@@ -330,6 +347,16 @@ class VideoGenerator:
                 if i < len(image_paths) - 1:
                     img_clip = img_clip.fx(fadeout, self.timing_settings['transition_duration'])
                 
+                # Add text overlay if provided
+                if text and text.strip():
+                    text_clip = self.create_text_clip(
+                        text,
+                        duration,
+                        position=('center', 'bottom')
+                    )
+                    if text_clip:
+                        img_clip = CompositeVideoClip([img_clip, text_clip])
+
                 # Add audio if available
                 if audio_paths and i < len(audio_paths) and os.path.exists(audio_paths[i]):
                     audio_clip = AudioFileClip(audio_paths[i])
@@ -361,6 +388,116 @@ class VideoGenerator:
         except Exception as e:
             logger.error(f"Error creating slideshow: {e}")
             return None
+
+    def create_slideshow_from_segments(self,
+                                       segments: List[dict],
+                                       output_filename: str = "slideshow.mp4") -> Optional[str]:
+        """Create a slideshow video from segment metadata.
+
+        Supports both static images and pre-downloaded video clips. Each
+        segment should contain ``image`` or ``video`` along with ``audio`` and
+        optional ``overlay`` text.
+        """
+
+        try:
+            clips: List[VideoClip] = []
+            for i, seg in enumerate(segments):
+                media_clip: Optional[VideoClip] = None
+                overlay = seg.get("overlay", "")
+                audio_path = seg.get("audio")
+
+                if seg.get("video") and os.path.exists(seg["video"]):
+                    media_clip = VideoFileClip(seg["video"])
+                elif seg.get("image") and os.path.exists(seg["image"]):
+                    duration = self.timing_settings['image_duration']
+                    if audio_path and os.path.exists(audio_path):
+                        try:
+                            audio_clip = AudioFileClip(audio_path)
+                            duration = audio_clip.duration
+                            audio_clip.close()
+                        except Exception:
+                            pass
+                    processed_image = self.prepare_image(seg["image"])
+                    media_clip = ImageClip(processed_image).set_duration(duration)
+                else:
+                    continue
+
+                if i > 0:
+                    media_clip = media_clip.fx(fadein, self.timing_settings['transition_duration'])
+                if i < len(segments) - 1:
+                    media_clip = media_clip.fx(fadeout, self.timing_settings['transition_duration'])
+
+                if overlay and overlay.strip():
+                    text_clip = self.create_text_clip(
+                        overlay,
+                        media_clip.duration,
+                        position=('center', 'bottom')
+                    )
+                    if text_clip:
+                        media_clip = CompositeVideoClip([media_clip, text_clip])
+
+                if audio_path and os.path.exists(audio_path):
+                    media_clip = self.sync_audio_with_video(media_clip, audio_path)
+
+                clips.append(media_clip)
+
+            if not clips:
+                logger.error("No clips created for video")
+                return None
+
+            final_video = concatenate_videoclips(clips)
+            final_video = final_video.set_fps(self.video_settings['fps'])
+            output_path = str(self.output_dir / output_filename)
+            final_video.write_videofile(
+                output_path,
+                codec=self.video_settings['codec'],
+                audio_codec=self.video_settings['audio_codec'],
+                bitrate=self.video_settings['bitrate'],
+                verbose=False,
+                logger=None,
+            )
+            final_video.close()
+
+            # Run narration sync validation and store results
+            validation = self.validate_narration_sync(segments)
+            if validation:
+                try:
+                    report_path = self.output_dir / f"{Path(output_filename).stem}_validation.json"
+                    report_path.write_text(json.dumps(validation, indent=2))
+                except Exception:
+                    pass
+
+            return output_path
+        except Exception as e:
+            logger.error(f"Error creating slideshow from segments: {e}")
+            return None
+
+    def validate_narration_sync(self, segments: List[dict]) -> List[dict]:
+        """Transcribe audio segments and verify destination names appear."""
+        results = []
+        try:
+            import speech_recognition as sr
+        except Exception:
+            logger.warning("speech_recognition not available; skipping validation")
+            return results
+
+        recognizer = sr.Recognizer()
+        for seg in segments:
+            if seg.get("type") != "destination" or not seg.get("audio"):
+                continue
+            expected = str(seg.get("meta", "")).lower()
+            try:
+                with sr.AudioFile(seg["audio"]) as source:
+                    audio = recognizer.record(source)
+                transcript = recognizer.recognize_google(audio)
+            except Exception:
+                transcript = ""
+            results.append({
+                "destination": expected,
+                "transcript": transcript,
+                "match": expected in transcript.lower()
+            })
+        return results
     
     def cleanup_temp_files(self, temp_paths: List[str]):
         """Clean up temporary processed files."""
