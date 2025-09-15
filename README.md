@@ -18,13 +18,20 @@ Transform your boring booking PDFs into **fun 30-second travel videos**! This pr
 - **⚡ Fast Processing**: Optimized timeline for quick, engaging content
 - **🔐 .env File Support**: Easy API key management
 
-### 📊 **Basic Version** (main.py)  
+### 📊 **Basic Version** (main.py)
 - **PDF Parsing**: Extract text using multiple parsing libraries
 - **Smart Extraction**: Regex patterns for flights, hotels, dates, locations
 - **Placeholder Images**: Generated visualizations and timelines
 - **Text-to-Speech**: Natural narration generation
 - **Video Compilation**: Professional MP4 output
+- **Narration Sync**: Destination-specific narration with dynamically looked-up landmark images and optional sync validation
+- **Itinerary Overlays**: Automatic package title card, day-numbered captions, and landmark labels
+- **Stock Clips**: Uses cached Wikipedia landmarks and optional Pexels video downloads for high-quality visuals
 - **CLI Interface**: Easy command-line usage
+
+### 📁 Sample Set
+
+Reference outputs live in `Sample-Set/` (folders `1/`, `2/`, `3/`) pairing PDFs with the videos they should produce. Run `python sample_learning_system.py` to analyze these examples and extract narrative/visual patterns.
 
 ## 🏗️ Architecture
 
@@ -395,6 +402,27 @@ We **deliberately chose NOT to use LLMs** for several important reasons:
 - **Video**: Pure Python video editing (MoviePy)
 
 **Result**: Professional-quality videos at $0 cost with complete privacy!
+
+## 💸 AWS Cost Estimation
+
+Use the `cost_estimator.py` helper to approximate infrastructure expenses when
+running at scale. It factors in:
+
+- **High-resolution video** – larger files increase S3 storage and data transfer
+  fees.
+- **Neural voices** – higher quality text-to-speech incurs higher per-character
+  pricing compared to standard voices.
+- **Additional egress** – each extra download of a video raises data transfer
+  costs.
+
+Example:
+
+```bash
+python cost_estimator.py --videos 10000 --video-mb 20 --voice neural --downloads 3
+```
+
+Adjust the parameters to see how these factors influence per-video and daily
+cost totals.
 
 ## 🔮 Future Enhancements
 

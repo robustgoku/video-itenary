@@ -7,6 +7,7 @@ import tempfile
 import os
 from pathlib import Path
 from typing import Optional, List
+import wave
 import logging
 
 logger = logging.getLogger(__name__)
@@ -161,9 +162,21 @@ class TextToSpeechEngine:
 
 class ItineraryNarrationGenerator:
     """Generate narration scripts from itinerary data."""
-    
+
     def __init__(self, tts_engine: TextToSpeechEngine = None):
         self.tts = tts_engine or TextToSpeechEngine()
+
+    def _create_silent_audio(self, duration: float, filename: str) -> str:
+        """Create a silent audio file of ``duration`` seconds."""
+        filepath = Path(self.tts.output_dir) / filename
+        framerate = 16000
+        nframes = int(duration * framerate)
+        with wave.open(str(filepath), "w") as wf:
+            wf.setnchannels(1)
+            wf.setsampwidth(2)
+            wf.setframerate(framerate)
+            wf.writeframes(b"\x00\x00" * nframes)
+        return str(filepath)
     
     def create_intro_script(self, destination_count: int, trip_duration: str = None) -> str:
         """Create introduction script."""
@@ -225,13 +238,13 @@ class ItineraryNarrationGenerator:
         script_parts = []
         
         # Introduction
-        destination_count = len(set([
-            f.departure_city or f.departure_airport or 'Unknown' 
+        destination_count = len([
+            f.departure_city or f.departure_airport or 'Unknown'
             for f in itinerary_data.flights
         ] + [
-            f.arrival_city or f.arrival_airport or 'Unknown' 
+            f.arrival_city or f.arrival_airport or 'Unknown'
             for f in itinerary_data.flights
-        ] + itinerary_data.destinations))
+        ] + itinerary_data.destinations)
         
         script_parts.append(self.create_intro_script(destination_count))
         
@@ -248,9 +261,8 @@ class ItineraryNarrationGenerator:
                 script_parts.append(self.create_hotel_script(hotel))
         
         # Destinations
-        unique_destinations = list(set(itinerary_data.destinations))
-        if unique_destinations:
-            for destination in unique_destinations[:5]:  # Limit to 5 destinations
+        if itinerary_data.destinations:
+            for destination in itinerary_data.destinations[:5]:  # Limit to 5 destinations
                 script_parts.append(self.create_destination_script(destination))
         
         # Conclusion
@@ -262,34 +274,104 @@ class ItineraryNarrationGenerator:
         # Generate audio
         return self.tts.generate_audio(full_script, output_filename)
     
-    def generate_segment_narrations(self, itinerary_data) -> List[str]:
-        """Generate separate narration files for each segment."""
-        audio_files = []
-        
+    def generate_segment_narrations(self, itinerary_data) -> List[dict]:
+        """Generate separate narration files for each itinerary segment.
+
+        Returns a list of metadata dictionaries describing each segment so
+        that visuals and audio can be synchronized later.
+        """
+        segments: List[dict] = []
+
+        # Summary/Title card
+        summary_parts = []
+        if itinerary_data.package_name:
+            summary_parts.append(itinerary_data.package_name)
+        if itinerary_data.total_days and itinerary_data.total_nights:
+            summary_parts.append(f"{itinerary_data.total_days} Days / {itinerary_data.total_nights} Nights")
+        summary_text = " - ".join(summary_parts) if summary_parts else "Your Trip"
+        summary_audio = self.tts.generate_audio(summary_text, "summary_narration.wav")
+        if not summary_audio:
+            duration = max(1.0, len(summary_text.split()) * 0.4)
+            summary_audio = self._create_silent_audio(duration, "summary_narration.wav")
+        segments.append({
+            "type": "summary",
+            "text": summary_text,
+            "audio": summary_audio
+        })
+
         # Intro
         intro_script = self.create_intro_script(len(itinerary_data.destinations))
         intro_audio = self.tts.generate_audio(intro_script, "intro_narration.wav")
-        if intro_audio:
-            audio_files.append(intro_audio)
-        
+        if not intro_audio:
+            duration = max(1.0, len(intro_script.split()) * 0.4)
+            intro_audio = self._create_silent_audio(duration, "intro_narration.wav")
+        segments.append({
+            "type": "intro",
+            "text": intro_script,
+            "audio": intro_audio
+        })
+
         # Flights
         for i, flight in enumerate(itinerary_data.flights):
+            # Skip spurious flights whose arrival city isn't part of the
+            # detected destination list. This prevents unrelated overlays
+            # (e.g., "Dubai") from appearing in videos for other trips.
+            if itinerary_data.destinations and getattr(flight, "arrival_city", None) not in itinerary_data.destinations:
+                continue
             flight_script = self.create_flight_script(flight)
-            flight_audio = self.tts.generate_audio(flight_script, f"flight_{i}_narration.wav")
-            if flight_audio:
-                audio_files.append(flight_audio)
-        
+            filename = f"flight_{i}_narration.wav"
+            flight_audio = self.tts.generate_audio(flight_script, filename)
+            if not flight_audio:
+                duration = max(1.0, len(flight_script.split()) * 0.4)
+                flight_audio = self._create_silent_audio(duration, filename)
+            segments.append({
+                "type": "flight",
+                "text": flight_script,
+                "audio": flight_audio,
+                "meta": flight
+            })
+
         # Hotels
         for i, hotel in enumerate(itinerary_data.hotels):
             hotel_script = self.create_hotel_script(hotel)
-            hotel_audio = self.tts.generate_audio(hotel_script, f"hotel_{i}_narration.wav")
-            if hotel_audio:
-                audio_files.append(hotel_audio)
-        
+            filename = f"hotel_{i}_narration.wav"
+            hotel_audio = self.tts.generate_audio(hotel_script, filename)
+            if not hotel_audio:
+                duration = max(1.0, len(hotel_script.split()) * 0.4)
+                hotel_audio = self._create_silent_audio(duration, filename)
+            segments.append({
+                "type": "hotel",
+                "text": hotel_script,
+                "audio": hotel_audio,
+                "meta": hotel
+            })
+
+        # Destinations
+        for i, destination in enumerate(itinerary_data.destinations, start=1):
+            dest_script = self.create_destination_script(destination)
+            filename = f"destination_{i}_narration.wav"
+            dest_audio = self.tts.generate_audio(dest_script, filename)
+            if not dest_audio:
+                duration = max(1.0, len(dest_script.split()) * 0.4)
+                dest_audio = self._create_silent_audio(duration, filename)
+            segments.append({
+                "type": "destination",
+                "text": dest_script,
+                "audio": dest_audio,
+                "meta": destination,
+                "day": i
+            })
+
         # Conclusion
         conclusion_script = self.create_conclusion_script()
         conclusion_audio = self.tts.generate_audio(conclusion_script, "conclusion_narration.wav")
-        if conclusion_audio:
-            audio_files.append(conclusion_audio)
-        
-        return audio_files
+        if not conclusion_audio:
+            duration = max(1.0, len(conclusion_script.split()) * 0.4)
+            conclusion_audio = self._create_silent_audio(duration, "conclusion_narration.wav")
+        segments.append({
+            "type": "conclusion",
+            "text": conclusion_script,
+            "audio": conclusion_audio
+        })
+
+        return segments

@@ -3,7 +3,7 @@ Information Extractor for parsing booking details from PDF text.
 """
 
 import re
-from typing import Dict, List, Optional, Any
+from typing import Dict, List, Optional, Any, Tuple
 from dataclasses import dataclass, field
 from datetime import datetime
 from dateutil.parser import parse as parse_date
@@ -56,6 +56,9 @@ class ItineraryData:
     destinations: List[str] = field(default_factory=list)
     dates: List[str] = field(default_factory=list)
     confirmation_numbers: List[str] = field(default_factory=list)
+    package_name: Optional[str] = None
+    total_days: Optional[int] = None
+    total_nights: Optional[int] = None
 
 
 class InfoExtractor:
@@ -469,6 +472,46 @@ class InfoExtractor:
         
         return sorted(dates)
     
+    def compute_duration_from_dates(self, dates: List[str]) -> Optional[Dict[str, int]]:
+        """Compute trip duration (days and nights) from a list of dates."""
+        if not dates or len(dates) < 2:
+            return None
+        try:
+            start = parse_date(dates[0])
+            end = parse_date(dates[-1])
+            delta = (end - start).days
+            if delta < 0:
+                return None
+            nights = delta
+            days = nights + 1
+            return {"total_days": days, "total_nights": nights}
+        except Exception as e:
+            logger.warning(f"Failed to compute duration from dates: {e}")
+            return None
+
+    def extract_duration_counts(self, text: str) -> Dict[str, Optional[int]]:
+        """Extract explicit day/night counts from text if available."""
+        patterns = [
+            r'(\d+)\s*(?:days?|d)\s*/\s*(\d+)\s*(?:nights?|n)',
+            r'(\d+)\s*(?:days?|d)\s*(\d+)\s*(?:nights?|n)',
+        ]
+        for pattern in patterns:
+            match = re.search(pattern, text, re.IGNORECASE)
+            if match:
+                return {
+                    'total_days': int(match.group(1)),
+                    'total_nights': int(match.group(2))
+                }
+        days_match = re.search(r'(\d+)\s*days?', text, re.IGNORECASE)
+        nights_match = re.search(r'(\d+)\s*nights?', text, re.IGNORECASE)
+        days = int(days_match.group(1)) if days_match else None
+        nights = int(nights_match.group(1)) if nights_match else None
+        if days is not None and nights is None:
+            nights = max(days - 1, 0)
+        if nights is not None and days is None:
+            days = nights + 1
+        return {'total_days': days, 'total_nights': nights}
+
     def extract_locations(self, text: str) -> List[str]:
         """Extract INTELLIGENT destinations - parse itinerary structure and global destinations."""
         locations = []
@@ -522,81 +565,6 @@ class InfoExtractor:
                     if destination_text and destination_text not in locations:
                         locations.append(destination_text)
                         logger.info(f"Found trip destination: {destination_text}")
-        
-        # PRIORITY 3: Global cities database (not just European!)
-        global_cities = {
-            # Middle East & Asia
-            'Dubai': ['Dubai', 'dubai'],
-            'Singapore': ['Singapore', 'singapore'],
-            'Bangkok': ['Bangkok', 'bangkok'],
-            'Tokyo': ['Tokyo', 'tokyo'],
-            'Hong Kong': ['Hong Kong', 'hong kong'],
-            'Istanbul': ['Istanbul', 'istanbul'],
-            'Doha': ['Doha', 'doha'],
-            # Europe
-            'Paris': ['Paris', 'paris'],
-            'Rome': ['Rome', 'rome', 'Roma'], 
-            'Venice': ['Venice', 'venice', 'Venezia'],
-            'Amsterdam': ['Amsterdam', 'amsterdam'],
-            'Brussels': ['Brussels', 'brussels'],
-            'Florence': ['Florence', 'florence', 'Firenze'],
-            'Milan': ['Milan', 'milan', 'Milano'],
-            'Barcelona': ['Barcelona', 'barcelona'],
-            'Madrid': ['Madrid', 'madrid'],
-            'Munich': ['Munich', 'munich', 'München'],
-            'Vienna': ['Vienna', 'vienna', 'Wien'],
-            'Zurich': ['Zurich', 'zurich'],
-            'Prague': ['Prague', 'prague', 'Praha'],
-            'Berlin': ['Berlin', 'berlin'],
-            'London': ['London', 'london'],
-            # Americas
-            'New York': ['New York', 'new york'],
-            'Los Angeles': ['Los Angeles', 'los angeles'],
-            'Miami': ['Miami', 'miami'],
-            'Toronto': ['Toronto', 'toronto'],
-        }
-        
-        # Search for global cities in text
-        text_lower = text.lower()
-        for standard_city, variants in global_cities.items():
-            for variant in variants:
-                # Use word boundaries to avoid partial matches
-                pattern = r'\b' + re.escape(variant) + r'\b'
-                if re.search(pattern, text_lower) and standard_city not in locations:
-                    locations.append(standard_city)
-                    logger.info(f"Found global destination: {standard_city}")
-                    break
-        
-        # PRIORITY 4: Only use airport codes for arrival destinations (not departures)
-        destination_airport_patterns = [
-            r'to\s+([A-Z]{3})\b',  # "to DXB"
-            r'arrive.*?([A-Z]{3})\b',  # "arrive DXB"
-            r'destination.*?([A-Z]{3})\b',  # "destination DXB"
-        ]
-        
-        # Enhanced airport mapping
-        airport_to_city = {
-            # Popular destinations
-            'DXB': 'Dubai', 'SIN': 'Singapore', 'NRT': 'Tokyo', 'HKG': 'Hong Kong',
-            'DOH': 'Doha', 'IST': 'Istanbul', 'BKK': 'Bangkok',
-            # European destinations
-            'CDG': 'Paris', 'ORY': 'Paris', 'FCO': 'Rome', 'CIA': 'Rome',
-            'VCE': 'Venice', 'AMS': 'Amsterdam', 'BRU': 'Brussels',
-            'FLR': 'Florence', 'MXP': 'Milan', 'LIN': 'Milan',
-            'BCN': 'Barcelona', 'MAD': 'Madrid', 'MUC': 'Munich',
-            'VIE': 'Vienna', 'ZUR': 'Zurich', 'PRG': 'Prague',
-            # Avoid Indian departure airports unless clearly destinations
-        }
-        
-        for pattern in destination_airport_patterns:
-            matches = re.finditer(pattern, text, re.IGNORECASE)
-            for match in matches:
-                airport_code = match.group(1)
-                if airport_code in airport_to_city:
-                    city = airport_to_city[airport_code]
-                    if city not in locations:
-                        locations.append(city)
-                        logger.info(f"Found destination from airport: {city} ({airport_code})")
         
         # Remove duplicates while preserving order
         unique_locations = []
@@ -653,18 +621,87 @@ class InfoExtractor:
                     confirmations.append(conf_num)
         
         return confirmations
+
+    def extract_trip_summary(self, text: str) -> Tuple[Optional[str], Optional[int], Optional[int]]:
+        """Extract itinerary package name and duration if present.
+
+        Looks for patterns like ``"Paris Getaway - 5 Days / 4 Nights"``.
+        Returns a tuple of ``(package_name, total_days, total_nights)``.
+        """
+        package_name = None
+        total_days = None
+        total_nights = None
+
+        # Pattern: "Package - X Days / Y Nights"
+        summary_match = re.search(
+            r"(?P<name>[A-Za-z\s]+?)\s*[-\u2013]\s*(?P<days>\d+)\s*Days?\s*/\s*(?P<nights>\d+)\s*Nights?",
+            text,
+            re.IGNORECASE,
+        )
+        if summary_match:
+            package_name = summary_match.group("name").strip()
+            try:
+                total_days = int(summary_match.group("days"))
+                total_nights = int(summary_match.group("nights"))
+            except ValueError:
+                pass
+
+        # Fallback: standalone counts
+        if total_days is None:
+            days_match = re.search(r"(\d+)\s*Days?", text, re.IGNORECASE)
+            if days_match:
+                try:
+                    total_days = int(days_match.group(1))
+                except ValueError:
+                    pass
+        if total_nights is None:
+            nights_match = re.search(r"(\d+)\s*Nights?", text, re.IGNORECASE)
+            if nights_match:
+                try:
+                    total_nights = int(nights_match.group(1))
+                except ValueError:
+                    pass
+
+        if package_name is None:
+            # Use first non-empty line as package name
+            lines = [line.strip() for line in text.splitlines() if line.strip()]
+            if lines:
+                package_name = lines[0]
+
+        return package_name, total_days, total_nights
     
     def extract_all(self, text: str) -> ItineraryData:
         """Extract all information from PDF text."""
         logger.info("Extracting itinerary information from text")
-        
+
         itinerary = ItineraryData()
         itinerary.flights = self.extract_flights(text)
         itinerary.hotels = self.extract_hotels(text)
         itinerary.dates = self.extract_dates(text)
         itinerary.destinations = self.extract_locations(text)
         itinerary.confirmation_numbers = self.extract_confirmation_numbers(text)
-        
+        pkg_name, days, nights = self.extract_trip_summary(text)
+        itinerary.package_name = pkg_name
+
+        if days is None or nights is None:
+            duration = self.extract_duration_counts(text)
+            if duration['total_days'] is None or duration['total_nights'] is None:
+                computed = self.compute_duration_from_dates(itinerary.dates)
+                if computed:
+                    duration = {
+                        'total_days': duration['total_days'] or computed['total_days'],
+                        'total_nights': duration['total_nights'] or computed['total_nights'],
+                    }
+            days = days or duration['total_days']
+            nights = nights or duration['total_nights']
+
+        itinerary.total_days = days
+        itinerary.total_nights = nights
+        if itinerary.total_days or itinerary.total_nights:
+            logger.info(
+                f"Trip duration: {itinerary.total_days or '?'} days / {itinerary.total_nights or '?'} nights"
+            )
+
         logger.info(f"Extracted {len(itinerary.flights)} flights, {len(itinerary.hotels)} hotels")
-        
+
         return itinerary
