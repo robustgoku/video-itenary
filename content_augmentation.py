@@ -124,12 +124,11 @@ class ContentAugmenter:
         return None
 
     def save_cache(self) -> None:
-        """Persist the landmark cache to disk."""
+        """Persist landmark cache to disk."""
         try:
-            with open(self.cache_path, "w", encoding="utf-8") as f:
-                json.dump(self.landmark_cache, f)
+            self.cache_path.write_text(json.dumps(self.landmark_cache))
         except Exception as e:
-            logger.warning(f"Failed to save landmark cache: {e}")
+            logger.warning(f"Could not save landmark cache: {e}")
     
     def get_destination_image(self, destination: str) -> Tuple[Optional[str], Optional[str]]:
         """Get or create an image for a destination and return (path, label)."""
@@ -216,8 +215,20 @@ class ContentAugmenter:
             seg_type = seg.get("type")
 
             if seg_type == "summary":
-                seg["image"] = self.create_placeholder_image(seg.get("text", "Trip"))
-                seg["overlay"] = seg.get("text", "")
+
+                # Render a dedicated title card so the intro text doesn't
+                # bleed into subsequent overlays. The subtitle (if present)
+                # is split from the main summary text using " - ".
+                title_text = seg.get("text", "Trip")
+                parts = title_text.split(" - ", 1)
+                title = parts[0]
+                subtitle = parts[1] if len(parts) > 1 else ""
+                seg["image"] = self.create_title_card(title, subtitle)
+                # Summary text is baked into the title card image, so avoid a
+                # separate overlay that could overlap with later segments.
+                seg["overlay"] = ""
+
+
             elif seg_type == "destination":
                 destination = seg.get("meta") or seg.get("text", "")
                 image_path, label = self.get_destination_image(destination)

@@ -613,81 +613,6 @@ class InfoExtractor:
                         locations.append(destination_text)
                         logger.info(f"Found trip destination: {destination_text}")
         
-        # PRIORITY 3: Global cities database (not just European!)
-        global_cities = {
-            # Middle East & Asia
-            'Dubai': ['Dubai', 'dubai'],
-            'Singapore': ['Singapore', 'singapore'],
-            'Bangkok': ['Bangkok', 'bangkok'],
-            'Tokyo': ['Tokyo', 'tokyo'],
-            'Hong Kong': ['Hong Kong', 'hong kong'],
-            'Istanbul': ['Istanbul', 'istanbul'],
-            'Doha': ['Doha', 'doha'],
-            # Europe
-            'Paris': ['Paris', 'paris'],
-            'Rome': ['Rome', 'rome', 'Roma'], 
-            'Venice': ['Venice', 'venice', 'Venezia'],
-            'Amsterdam': ['Amsterdam', 'amsterdam'],
-            'Brussels': ['Brussels', 'brussels'],
-            'Florence': ['Florence', 'florence', 'Firenze'],
-            'Milan': ['Milan', 'milan', 'Milano'],
-            'Barcelona': ['Barcelona', 'barcelona'],
-            'Madrid': ['Madrid', 'madrid'],
-            'Munich': ['Munich', 'munich', 'München'],
-            'Vienna': ['Vienna', 'vienna', 'Wien'],
-            'Zurich': ['Zurich', 'zurich'],
-            'Prague': ['Prague', 'prague', 'Praha'],
-            'Berlin': ['Berlin', 'berlin'],
-            'London': ['London', 'london'],
-            # Americas
-            'New York': ['New York', 'new york'],
-            'Los Angeles': ['Los Angeles', 'los angeles'],
-            'Miami': ['Miami', 'miami'],
-            'Toronto': ['Toronto', 'toronto'],
-        }
-        
-        # Search for global cities in text
-        text_lower = text.lower()
-        for standard_city, variants in global_cities.items():
-            for variant in variants:
-                # Use word boundaries to avoid partial matches
-                pattern = r'\b' + re.escape(variant) + r'\b'
-                if re.search(pattern, text_lower) and standard_city not in locations:
-                    locations.append(standard_city)
-                    logger.info(f"Found global destination: {standard_city}")
-                    break
-        
-        # PRIORITY 4: Only use airport codes for arrival destinations (not departures)
-        destination_airport_patterns = [
-            r'to\s+([A-Z]{3})\b',  # "to DXB"
-            r'arrive.*?([A-Z]{3})\b',  # "arrive DXB"
-            r'destination.*?([A-Z]{3})\b',  # "destination DXB"
-        ]
-        
-        # Enhanced airport mapping
-        airport_to_city = {
-            # Popular destinations
-            'DXB': 'Dubai', 'SIN': 'Singapore', 'NRT': 'Tokyo', 'HKG': 'Hong Kong',
-            'DOH': 'Doha', 'IST': 'Istanbul', 'BKK': 'Bangkok',
-            # European destinations
-            'CDG': 'Paris', 'ORY': 'Paris', 'FCO': 'Rome', 'CIA': 'Rome',
-            'VCE': 'Venice', 'AMS': 'Amsterdam', 'BRU': 'Brussels',
-            'FLR': 'Florence', 'MXP': 'Milan', 'LIN': 'Milan',
-            'BCN': 'Barcelona', 'MAD': 'Madrid', 'MUC': 'Munich',
-            'VIE': 'Vienna', 'ZUR': 'Zurich', 'PRG': 'Prague',
-            # Avoid Indian departure airports unless clearly destinations
-        }
-        
-        for pattern in destination_airport_patterns:
-            matches = re.finditer(pattern, text, re.IGNORECASE)
-            for match in matches:
-                airport_code = match.group(1)
-                if airport_code in airport_to_city:
-                    city = airport_to_city[airport_code]
-                    if city not in locations:
-                        locations.append(city)
-                        logger.info(f"Found destination from airport: {city} ({airport_code})")
-        
         # Remove duplicates while preserving order
         unique_locations = []
         for loc in locations:
@@ -819,11 +744,12 @@ class InfoExtractor:
 
         itinerary.total_days = days
         itinerary.total_nights = nights
-        
+
         if itinerary.total_days or itinerary.total_nights:
             logger.info(
                 f"Trip duration: {itinerary.total_days or '?'} days / {itinerary.total_nights or '?'} nights"
             )
+
         logger.info(f"Extracted {len(itinerary.flights)} flights, {len(itinerary.hotels)} hotels")
 
         return itinerary

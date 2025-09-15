@@ -282,7 +282,6 @@ class ItineraryNarrationGenerator:
         """
         segments: List[dict] = []
 
-
         # Summary/Title card
         summary_parts = []
         if itinerary_data.package_name:
@@ -312,9 +311,13 @@ class ItineraryNarrationGenerator:
             "audio": intro_audio
         })
 
-
         # Flights
         for i, flight in enumerate(itinerary_data.flights):
+            # Skip spurious flights whose arrival city isn't part of the
+            # detected destination list. This prevents unrelated overlays
+            # (e.g., "Dubai") from appearing in videos for other trips.
+            if itinerary_data.destinations and getattr(flight, "arrival_city", None) not in itinerary_data.destinations:
+                continue
             flight_script = self.create_flight_script(flight)
             filename = f"flight_{i}_narration.wav"
             flight_audio = self.tts.generate_audio(flight_script, filename)
@@ -327,8 +330,7 @@ class ItineraryNarrationGenerator:
                 "audio": flight_audio,
                 "meta": flight
             })
-
-
+            
         # Hotels
         for i, hotel in enumerate(itinerary_data.hotels):
             hotel_script = self.create_hotel_script(hotel)

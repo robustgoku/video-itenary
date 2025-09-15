@@ -44,7 +44,9 @@ class VideoGenerator:
         self.timing_settings = {
             'title_duration': 3,
             'image_duration': 4,
-            'transition_duration': 0.5,
+            # Use hard cuts by default to prevent overlay text from
+            # overlapping between segments. Adjust if fades are desired.
+            'transition_duration': 0.0,
             'text_display_duration': 2
         }
     
@@ -423,10 +425,13 @@ class VideoGenerator:
                 else:
                     continue
 
-                if i > 0:
-                    media_clip = media_clip.fx(fadein, self.timing_settings['transition_duration'])
-                if i < len(segments) - 1:
-                    media_clip = media_clip.fx(fadeout, self.timing_settings['transition_duration'])
+                td = self.timing_settings['transition_duration']
+                if td > 0:
+                    if i > 0:
+                        media_clip = media_clip.fx(fadein, td)
+                    if i < len(segments) - 1:
+                        media_clip = media_clip.fx(fadeout, td)
+
 
                 if overlay and overlay.strip():
                     text_clip = self.create_text_clip(
