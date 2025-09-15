@@ -35,6 +35,10 @@ class ContentAugmenter:
         # Cache for dynamically looked-up landmarks so repeated destinations
         # don't trigger additional network requests. Entries include a timestamp
         # so they expire after a TTL and persist between runs.
+        # don't trigger additional network requests. Cache entries include a
+        # timestamp so they can expire after a TTL. The cache is persisted to
+        # disk between runs.
+        
         self.landmark_cache: Dict[str, Dict[str, Any]] = {}
         self.cache_ttl = 60 * 60 * 24 * 7  # one week
         self.cache_path = self.output_dir / "landmark_cache.json"
@@ -147,6 +151,7 @@ class ContentAugmenter:
 
         image_path = self.create_placeholder_image(
             f"📍 {label}",
+
             color=(34, 139, 34)  # Forest green
         )
         self.placeholder_images[destination] = image_path
@@ -210,6 +215,7 @@ class ContentAugmenter:
             seg_type = seg.get("type")
 
             if seg_type == "summary":
+
                 # Render a dedicated title card so the intro text doesn't
                 # bleed into subsequent overlays. The subtitle (if present)
                 # is split from the main summary text using " - ".
@@ -221,6 +227,8 @@ class ContentAugmenter:
                 # Summary text is baked into the title card image, so avoid a
                 # separate overlay that could overlap with later segments.
                 seg["overlay"] = ""
+
+
             elif seg_type == "destination":
                 destination = seg.get("meta") or seg.get("text", "")
                 image_path, label = self.get_destination_image(destination)

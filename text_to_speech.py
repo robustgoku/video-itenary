@@ -330,7 +330,7 @@ class ItineraryNarrationGenerator:
                 "audio": flight_audio,
                 "meta": flight
             })
-
+            
         # Hotels
         for i, hotel in enumerate(itinerary_data.hotels):
             hotel_script = self.create_hotel_script(hotel)

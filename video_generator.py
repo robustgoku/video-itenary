@@ -394,6 +394,7 @@ class VideoGenerator:
     def create_slideshow_from_segments(self,
                                        segments: List[dict],
                                        output_filename: str = "slideshow.mp4") -> Optional[str]:
+
         """Create a slideshow video from segment metadata.
 
         Supports both static images and pre-downloaded video clips. Each
@@ -430,6 +431,7 @@ class VideoGenerator:
                         media_clip = media_clip.fx(fadein, td)
                     if i < len(segments) - 1:
                         media_clip = media_clip.fx(fadeout, td)
+
 
                 if overlay and overlay.strip():
                     text_clip = self.create_text_clip(
