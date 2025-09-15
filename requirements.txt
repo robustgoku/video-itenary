@@ -1,0 +1,9 @@
+PyMuPDF
+pdfplumber
+PyPDF2
+requests
+Pillow
+moviepy
+numpy
+gTTS
+python-dateutil

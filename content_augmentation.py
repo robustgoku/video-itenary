@@ -4,7 +4,7 @@ Content Augmentation module for adding images, maps, and visual content.
 
 import requests
 import json
-from typing import List, Optional, Dict, Any
+from typing import List, Optional, Dict, Any, Tuple
 from pathlib import Path
 import logging
 from PIL import Image, ImageDraw, ImageFont
@@ -12,6 +12,8 @@ import io
 import base64
 import tempfile
 import os
+import time
+from video_downloader import VideoDownloader
 
 logger = logging.getLogger(__name__)
 
@@ -19,16 +21,33 @@ logger = logging.getLogger(__name__)
 class ContentAugmenter:
     """Add visual content like images and maps to enhance video."""
     
-    def __init__(self, output_dir: str = "temp_assets"):
+    def __init__(self, output_dir: str = "temp_assets", use_videos: bool = True):
         self.output_dir = Path(output_dir)
         self.output_dir.mkdir(exist_ok=True)
-        
+
         # Free stock photo APIs (require API keys for production use)
         self.unsplash_api_url = "https://api.unsplash.com/search/photos"
         self.pexels_api_url = "https://api.pexels.com/v1/search"
-        
+
         # For demonstration, we'll create placeholder images
         self.placeholder_images = {}
+
+        # Cache for dynamically looked-up landmarks so repeated destinations
+        # don't trigger additional network requests. Entries include a timestamp
+        # so they expire after a TTL and persist between runs.
+        self.landmark_cache: Dict[str, Dict[str, Any]] = {}
+        self.cache_ttl = 60 * 60 * 24 * 7  # one week
+        self.cache_path = self.output_dir / "landmark_cache.json"
+        if self.cache_path.exists():
+            try:
+                with open(self.cache_path, "r", encoding="utf-8") as f:
+                    self.landmark_cache = json.load(f)
+            except Exception as e:
+                logger.warning(f"Failed to load landmark cache: {e}")
+
+
+        # Optional video downloader for high-quality clips
+        self.video_downloader = VideoDownloader(str(self.output_dir / "videos")) if use_videos else None
     
     def create_placeholder_image(self, text: str, width: int = 800, height: int = 600, 
                                 color: tuple = (70, 130, 180)) -> str:
@@ -58,26 +77,106 @@ class ContentAugmenter:
         # Save image
         image_path = self.output_dir / f"placeholder_{hash(text) % 10000}.png"
         img.save(image_path)
-        
+
         return str(image_path)
+
+    def lookup_landmark(self, destination: str) -> Optional[str]:
+        """Attempt to find a notable landmark for the given destination.
+
+        Uses Wikipedia's open search API to retrieve a landmark name so that
+        visuals can be labeled more accurately. Results are cached to minimize
+        repeated requests. Returns ``None`` if no landmark can be identified or
+        if the request fails. Cached entries expire after ``cache_ttl`` seconds.
+        """
+        now = time.time()
+        cached = self.landmark_cache.get(destination)
+        if cached:
+            ts = cached.get("timestamp", 0)
+            if now - ts < self.cache_ttl:
+                return cached.get("landmark")
+
+        try:
+            response = requests.get(
+                "https://en.wikipedia.org/w/api.php",
+                params={
+                    "action": "opensearch",
+                    "search": f"{destination} landmark",
+                    "limit": 1,
+                    "namespace": 0,
+                    "format": "json",
+                },
+                timeout=5,
+            )
+            if response.status_code == 200:
+                data = response.json()
+                if isinstance(data, list) and len(data) > 1 and data[1]:
+                    landmark = data[1][0]
+                    self.landmark_cache[destination] = {"landmark": landmark, "timestamp": now}
+                    return landmark
+        except Exception as e:
+            logger.warning(f"Landmark lookup failed for {destination}: {e}")
+
+        self.landmark_cache[destination] = {"landmark": None, "timestamp": now}
+        return None
+
+    def save_cache(self) -> None:
+        """Persist landmark cache to disk."""
+        try:
+            self.cache_path.write_text(json.dumps(self.landmark_cache))
+        except Exception as e:
+            logger.warning(f"Could not save landmark cache: {e}")
     
-    def get_destination_image(self, destination: str) -> Optional[str]:
-        """Get or create an image for a destination."""
+    def get_destination_image(self, destination: str) -> Tuple[Optional[str], Optional[str]]:
+        """Get or create an image for a destination and return (path, label)."""
         if destination in self.placeholder_images:
-            return self.placeholder_images[destination]
-        
+            entry = self.landmark_cache.get(destination, {})
+            landmark = entry.get('landmark') if isinstance(entry, dict) else entry
+            label = f"{destination} - {landmark}" if landmark else destination
+            return self.placeholder_images[destination], label
+
         # In a production environment, you would use a real API like:
         # - Unsplash API: https://unsplash.com/developers
         # - Pexels API: https://www.pexels.com/api/
         # - Google Custom Search: https://developers.google.com/custom-search/v1/overview
-        
-        # For now, create a placeholder
+
+        # For now, create a placeholder. Try to augment the destination name
+        # with a well-known landmark looked up dynamically so the overlay and
+        # search query better match what a viewer expects.
+        landmark = self.lookup_landmark(destination)
+        label = f"{destination} - {landmark}" if landmark else destination
+
         image_path = self.create_placeholder_image(
-            f"📍 {destination}", 
+            f"📍 {label}",
             color=(34, 139, 34)  # Forest green
         )
         self.placeholder_images[destination] = image_path
-        return image_path
+        return image_path, label
+
+    def get_destination_video(self, destination: str) -> Optional[str]:
+        """Download a short destination video if API keys are available."""
+        if not self.video_downloader:
+            return None
+        if destination in self.video_downloader.video_cache:
+            return self.video_downloader.video_cache[destination]
+        videos = self.video_downloader.search_pexels_videos(f"{destination} travel")
+        for vid in videos:
+            files = vid.get("video_files", [])
+            if not files:
+                continue
+            # Prefer HD quality
+            file_url = None
+            for f in files:
+                if f.get("quality") == "hd":
+                    file_url = f.get("link")
+                    break
+            if not file_url:
+                file_url = files[0].get("link")
+            if file_url:
+                path = self.video_downloader.download_video(file_url, f"{destination}_{vid['id']}.mp4")
+                if path:
+                    self.video_downloader.video_cache[destination] = path
+                    return path
+        return None
     
     def get_hotel_image(self, hotel_name: str) -> Optional[str]:
         """Get or create an image for a hotel."""
@@ -104,6 +203,52 @@ class ContentAugmenter:
         )
         self.placeholder_images[flight_info] = image_path
         return image_path
+
+    def augment_segments_with_images(self, segments: List[dict]) -> List[dict]:
+        """Attach appropriate images/videos and overlay text to segment metadata."""
+        for seg in segments:
+            seg_type = seg.get("type")
+
+            if seg_type == "summary":
+                # Render a dedicated title card so the intro text doesn't
+                # bleed into subsequent overlays. The subtitle (if present)
+                # is split from the main summary text using " - ".
+                title_text = seg.get("text", "Trip")
+                parts = title_text.split(" - ", 1)
+                title = parts[0]
+                subtitle = parts[1] if len(parts) > 1 else ""
+                seg["image"] = self.create_title_card(title, subtitle)
+                # Summary text is baked into the title card image, so avoid a
+                # separate overlay that could overlap with later segments.
+                seg["overlay"] = ""
+            elif seg_type == "destination":
+                destination = seg.get("meta") or seg.get("text", "")
+                image_path, label = self.get_destination_image(destination)
+                seg["image"] = image_path
+                video_path = self.get_destination_video(destination)
+                if video_path:
+                    seg["video"] = video_path
+                day = seg.get("day")
+                overlay = label
+                if day:
+                    overlay = f"Day {day}: {label}"
+                seg["overlay"] = overlay
+            elif seg_type == "flight":
+                flight = seg.get("meta")
+                label = getattr(flight, "flight_number", seg.get("text", ""))
+                seg["image"] = self.get_flight_image(label)
+                seg["overlay"] = getattr(flight, "arrival_city", "")
+            elif seg_type == "hotel":
+                hotel = seg.get("meta")
+                name = getattr(hotel, "name", seg.get("text", ""))
+                seg["image"] = self.get_hotel_image(name)
+                seg["overlay"] = getattr(hotel, "city", "")
+            else:
+                seg["image"] = self.create_placeholder_image("Travel")
+                seg["overlay"] = ""
+
+        self.save_cache()
+        return segments
     
     def create_route_map(self, origin: str, destination: str) -> Optional[str]:
         """Create a simple route map visualization."""
