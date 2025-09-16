@@ -238,13 +238,14 @@ class ItineraryNarrationGenerator:
         script_parts = []
         
         # Introduction
+        destination_names = [dest for _, dest in itinerary_data.destinations]
         destination_count = len([
             f.departure_city or f.departure_airport or 'Unknown'
             for f in itinerary_data.flights
         ] + [
             f.arrival_city or f.arrival_airport or 'Unknown'
             for f in itinerary_data.flights
-        ] + itinerary_data.destinations)
+        ] + destination_names)
         
         script_parts.append(self.create_intro_script(destination_count))
         
@@ -262,7 +263,7 @@ class ItineraryNarrationGenerator:
         
         # Destinations
         if itinerary_data.destinations:
-            for destination in itinerary_data.destinations[:5]:  # Limit to 5 destinations
+            for _, destination in itinerary_data.destinations[:5]:  # Limit to 5 destinations
                 script_parts.append(self.create_destination_script(destination))
         
         # Conclusion
@@ -312,11 +313,12 @@ class ItineraryNarrationGenerator:
         })
 
         # Flights
+        destination_names = [dest for _, dest in itinerary_data.destinations]
         for i, flight in enumerate(itinerary_data.flights):
             # Skip spurious flights whose arrival city isn't part of the
             # detected destination list. This prevents unrelated overlays
             # (e.g., "Dubai") from appearing in videos for other trips.
-            if itinerary_data.destinations and getattr(flight, "arrival_city", None) not in itinerary_data.destinations:
+            if destination_names and getattr(flight, "arrival_city", None) not in destination_names:
                 continue
             flight_script = self.create_flight_script(flight)
             filename = f"flight_{i}_narration.wav"
@@ -347,9 +349,9 @@ class ItineraryNarrationGenerator:
             })
 
         # Destinations
-        for i, destination in enumerate(itinerary_data.destinations, start=1):
+        for day, destination in sorted(itinerary_data.destinations, key=lambda x: x[0]):
             dest_script = self.create_destination_script(destination)
-            filename = f"destination_{i}_narration.wav"
+            filename = f"destination_{day}_narration.wav"
             dest_audio = self.tts.generate_audio(dest_script, filename)
             if not dest_audio:
                 duration = max(1.0, len(dest_script.split()) * 0.4)
@@ -359,7 +361,7 @@ class ItineraryNarrationGenerator:
                 "text": dest_script,
                 "audio": dest_audio,
                 "meta": destination,
-                "day": i
+                "day": day
             })
 
         # Conclusion
