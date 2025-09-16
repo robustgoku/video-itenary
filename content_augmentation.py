@@ -32,6 +32,16 @@ class ContentAugmenter:
         # For demonstration, we'll create placeholder images
         self.placeholder_images = {}
 
+        # Simple curated landmark fallback list for popular destinations
+        # Keys are stored in lowercase for case-insensitive matching
+        self.curated_landmarks = {
+            "paris": "Eiffel Tower",
+            "new york": "Statue of Liberty",
+            "rome": "Colosseum",
+            "london": "Big Ben",
+            "san francisco": "Golden Gate Bridge",
+        }
+
         # Cache for dynamically looked-up landmarks so repeated destinations
         # don't trigger additional network requests. Entries include a timestamp
         # so they expire after a TTL and persist between runs.
@@ -115,11 +125,43 @@ class ContentAugmenter:
                 data = response.json()
                 if isinstance(data, list) and len(data) > 1 and data[1]:
                     landmark = data[1][0]
-                    self.landmark_cache[destination] = {"landmark": landmark, "timestamp": now}
-                    return landmark
+
+                    # Validate landmark contains specific monument keywords
+                    keywords = [
+                        "tower",
+                        "cathedral",
+                        "museum",
+                        "bridge",
+                        "temple",
+                        "monument",
+                        "castle",
+                        "palace",
+                        "statue",
+                        "park",
+                        "square",
+                    ]
+                    if any(k in landmark.lower() for k in keywords):
+                        self.landmark_cache[destination] = {
+                            "landmark": landmark,
+                            "timestamp": now,
+                        }
+                        return landmark
+                    else:
+                        logger.info(
+                            f"Landmark '{landmark}' for {destination} seemed generic; checking curated list"
+                        )
         except Exception as e:
             logger.warning(f"Landmark lookup failed for {destination}: {e}")
 
+        # Fall back to curated list or require manual confirmation
+        curated = self.curated_landmarks.get(destination.lower())
+        if curated:
+            self.landmark_cache[destination] = {"landmark": curated, "timestamp": now}
+            return curated
+
+        logger.info(
+            f"No specific landmark found for {destination}; manual confirmation may be required"
+        )
         self.landmark_cache[destination] = {"landmark": None, "timestamp": now}
         return None
 
@@ -163,7 +205,13 @@ class ContentAugmenter:
             return None
         if destination in self.video_downloader.video_cache:
             return self.video_downloader.video_cache[destination]
-        videos = self.video_downloader.search_pexels_videos(f"{destination} travel")
+        # Prefer using a specific landmark in search terms for relevance
+        landmark = self.lookup_landmark(destination)
+        search_term = f"{destination} {landmark}" if landmark else f"{destination} travel"
+        videos = self.video_downloader.search_pexels_videos(search_term)
+        if not videos and landmark:
+            # Fallback to generic destination search if landmark query returned nothing
+            videos = self.video_downloader.search_pexels_videos(f"{destination} travel")
         for vid in videos:
             files = vid.get("video_files", [])
             if not files:
