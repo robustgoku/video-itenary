@@ -1186,13 +1186,44 @@ class EnhancedItineraryVideoGenerator:
                 "finished_at": None,
                 "video_url": None,
                 "destinations": [],
+                "hotels": [],
                 "highlights": []
             }
-            
+
             # Add destinations if available
             if hasattr(itinerary_data, 'destinations') and itinerary_data.destinations:
-                json_data["destinations"] = itinerary_data.destinations
-            
+                destinations = []
+                for destination in itinerary_data.destinations:
+                    if isinstance(destination, (list, tuple)) and destination:
+                        dest_name = destination[-1]
+                    else:
+                        dest_name = destination
+
+                    if isinstance(dest_name, str):
+                        cleaned_dest = ' '.join(dest_name.split())
+                        if cleaned_dest and cleaned_dest not in destinations:
+                            destinations.append(cleaned_dest)
+
+                json_data["destinations"] = destinations
+
+            # Add hotels if available
+            if hasattr(itinerary_data, 'hotels') and itinerary_data.hotels:
+                hotel_names = []
+                for hotel in itinerary_data.hotels:
+                    if isinstance(hotel, str):
+                        name = hotel
+                    else:
+                        name = getattr(hotel, 'name', None)
+
+                    if not name:
+                        continue
+
+                    cleaned_name = ' '.join(name.split())
+                    if cleaned_name and cleaned_name not in hotel_names:
+                        hotel_names.append(cleaned_name)
+
+                json_data["hotels"] = hotel_names
+
             # Extract activities and attractions from PDF text
             highlights = self._extract_activities_from_pdf_text(raw_text)
             json_data["highlights"] = highlights
