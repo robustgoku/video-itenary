@@ -393,7 +393,8 @@ class VideoGenerator:
 
     def create_slideshow_from_segments(self,
                                        segments: List[dict],
-                                       output_filename: str = "slideshow.mp4") -> Optional[str]:
+                                       output_filename: str = "slideshow.mp4",
+                                       allow_silent: bool = False) -> Optional[str]:
 
         """Create a slideshow video from segment metadata.
 
@@ -401,6 +402,13 @@ class VideoGenerator:
         segment should contain ``image`` or ``video`` along with ``audio`` and
         optional ``overlay`` text.
         """
+
+        silent_segs = [seg.get("type") for seg in segments if seg.get("missing_narration")]
+        if silent_segs and not allow_silent:
+            logger.error(
+                "Silent audio detected for segments: %s", ", ".join(silent_segs)
+            )
+            return None
 
         try:
             clips: List[VideoClip] = []
