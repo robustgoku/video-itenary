@@ -2,13 +2,16 @@
 Enhanced narration generator optimized for fun 30-second travel videos.
 """
 
-from gtts import gTTS
-import tempfile
 import os
 from pathlib import Path
 from typing import Optional, List, Dict, Any
 import logging
 import re
+
+try:
+    from pdf_itinerary_video.text_to_speech import TextToSpeechEngine
+except ImportError:  # pragma: no cover - fallback when running as script
+    from text_to_speech import TextToSpeechEngine
 
 # Premium voice generation
 try:
@@ -26,6 +29,9 @@ class EnhancedNarrationGenerator:
     def __init__(self, output_dir: str = "enhanced_audio"):
         self.output_dir = Path(output_dir)
         self.output_dir.mkdir(exist_ok=True)
+
+        # Shared free TTS engine for fallbacks (gTTS → pyttsx3 → silence)
+        self.free_tts = TextToSpeechEngine(output_dir=str(self.output_dir))
         
         # Settings for fast-paced narration
         self.narration_settings = {
@@ -175,35 +181,33 @@ class EnhancedNarrationGenerator:
                     logger.info(f"✅ Premium voice generated: {filename}")
                     return result
                 else:
-                    logger.warning("Premium voice failed, falling back to gTTS")
-            
-            # Fallback to enhanced gTTS
-            logger.info("🔄 Using enhanced gTTS...")
-            
-            # Adjust text for energy level
-            if energy == 'high':
-                # Add emphasis for excitement
-                if not text.endswith('!'):
-                    text += '!'
-            
-            # Generate speech with enhanced gTTS settings
-            tts = gTTS(
-                text=text, 
-                lang='en', 
-                slow=False,
-                tld='com'  # Better quality
+                    logger.warning("Premium voice failed, switching to free narration engines")
+
+            # Prepare energetic tweaks for fallback narration
+            fallback_text = text
+            if energy == 'high' and not fallback_text.endswith('!'):
+                fallback_text += '!'
+
+            fallback_path = self.free_tts.generate_audio(
+                fallback_text,
+                filename,
+                preferred_engines=["gtts", "pyttsx3"]
             )
-            
-            tts.save(output_path)
-            
-            if os.path.exists(output_path):
-                logger.info(f"Generated audio segment: {filename}")
-                return output_path
-            
+
+            if fallback_path:
+                logger.info(f"Generated audio segment via free fallback: {Path(fallback_path).name}")
+                return fallback_path
+
         except Exception as e:
             logger.error(f"Error generating audio for '{text}': {e}")
-        
-        return None
+
+        # Absolute last resort: generate a short silent clip so the pipeline continues
+        silent_filename = f"{Path(filename).stem}_silence.wav"
+        words = max(len(text.split()), 1)
+        estimated_duration = max(1.5, words / 2.5)
+        silent_path = self._create_silent_audio(estimated_duration, silent_filename)
+        logger.warning(f"Generated silent placeholder audio: {silent_filename}")
+        return silent_path
     
     def extract_traveler_name(self, itinerary_data) -> str:
         """Extract traveler name from PDF text for personal greeting."""
@@ -406,13 +410,13 @@ class EnhancedNarrationGenerator:
             for i, segment in enumerate(script_segments):
                 segment_filename = f"segment_{i}_{segment['type']}.mp3"
                 audio_path = self.generate_segment_audio(
-                    segment['text'], 
+                    segment['text'],
                     segment_filename,
                     segment.get('energy', 'medium')
                 )
-            
-            if audio_path:
-                audio_files.append((audio_path, segment['duration']))
+
+                if audio_path:
+                    audio_files.append((audio_path, segment['duration']))
         
         if not audio_files:
             logger.error("No audio segments generated")

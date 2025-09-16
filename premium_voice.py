@@ -11,6 +11,11 @@ import tempfile
 from pathlib import Path
 from typing import Optional
 
+try:
+    from .text_to_speech import TextToSpeechEngine
+except ImportError:  # pragma: no cover - fallback when running as script
+    from text_to_speech import TextToSpeechEngine
+
 logger = logging.getLogger(__name__)
 
 class ElevenLabsVoice:
@@ -168,12 +173,13 @@ class PremiumVoiceGenerator:
             if result:
                 return result
             else:
-                logger.warning("ElevenLabs failed, falling back to gTTS")
+                logger.warning("ElevenLabs failed, switching to free narration fallbacks")
         
-        # Fallback to enhanced gTTS
-        if self.fallback_available:
-            return self._generate_enhanced_gtts(clean_text, output_path)
-        
+        # Fallback to enhanced free engines (gTTS, pyttsx3, silent backup)
+        fallback_result = self._generate_free_fallback(clean_text, output_path)
+        if fallback_result:
+            return fallback_result
+
         logger.error("No voice generation services available")
         return None
     
@@ -209,7 +215,7 @@ class PremiumVoiceGenerator:
     
     def _generate_enhanced_gtts(self, text: str, output_path: str) -> Optional[str]:
         """Enhanced gTTS with better settings."""
-        
+
         try:
             # Use optimized gTTS settings
             tts = self.gtts(
@@ -230,6 +236,36 @@ class PremiumVoiceGenerator:
         except Exception as e:
             logger.error(f"Enhanced gTTS failed: {e}")
             return None
+
+    def _generate_free_fallback(self, text: str, output_path: str) -> Optional[str]:
+        """Try progressively simpler (and free) narration engines."""
+
+        # 1) Try gTTS with enhanced settings if available
+        if self.fallback_available:
+            gtts_result = self._generate_enhanced_gtts(text, output_path)
+            if gtts_result:
+                return gtts_result
+            logger.warning("Enhanced gTTS fallback failed, trying offline narration")
+
+        # 2) Try local/offline narration via TextToSpeechEngine (pyttsx3 or silence)
+        try:
+            output_path = Path(output_path)
+            fallback_engine = TextToSpeechEngine(
+                engine_type="pyttsx3",
+                output_dir=str(output_path.parent)
+            )
+            result = fallback_engine.generate_audio(
+                text,
+                output_path.name,
+                preferred_engines=["pyttsx3", "gtts"]
+            )
+            if result:
+                logger.info(f"✅ Offline narration fallback generated: {result}")
+                return result
+        except Exception as exc:
+            logger.error(f"Offline narration fallback failed: {exc}")
+
+        return None
 
 def create_premium_voice_generator() -> PremiumVoiceGenerator:
     """Factory function to create premium voice generator."""
