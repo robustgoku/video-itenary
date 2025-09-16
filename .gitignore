@@ -1,0 +1,7 @@
+.DS_Store
+.env
+.venv/
+enhanced_itinerary_generator.log
+enhanced_output/
+itinerary_generator.log
+require.txt
