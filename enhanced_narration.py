@@ -350,7 +350,7 @@ class EnhancedNarrationGenerator:
             # Create personal greeting in the format: "Hi Lucky, this is the preview of your X days in..."
             main_destinations = []
             if hasattr(itinerary_data, 'destinations'):
-                main_destinations = [dest for dest in itinerary_data.destinations[:2]]  # First 2 main destinations
+                main_destinations = [dest for _, dest in itinerary_data.destinations[:2]]  # First 2 main destinations
             elif "paris" in self.custom_script.lower():
                 main_destinations = ["Paris"]
             elif "dubai" in self.custom_script.lower():

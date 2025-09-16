@@ -466,8 +466,8 @@ class EnhancedContentAugmenter:
         if itinerary_data.destinations:
             dest_count = min(len(itinerary_data.destinations), 6)
             dest_time_per = 12 / dest_count if dest_count > 0 else 2
-            
-            for dest in itinerary_data.destinations[:6]:  # Top 6 destinations
+
+            for _, dest in itinerary_data.destinations[:6]:  # Top 6 destinations
                 timeline['segments'].append({
                     'type': 'destination_showcase',
                     'duration': dest_time_per,
@@ -530,7 +530,8 @@ class EnhancedContentAugmenter:
             
             # Get destination videos
             if itinerary_data.destinations:
-                dest_videos = self.video_downloader.get_destination_videos(itinerary_data.destinations)
+                dest_videos = self.video_downloader.get_destination_videos(
+                    [d for _, d in itinerary_data.destinations])
                 video_paths.extend(dest_videos[:3])
             
             # Get hotel videos

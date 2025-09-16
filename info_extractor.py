@@ -53,12 +53,17 @@ class ItineraryData:
     flights: List[FlightInfo] = field(default_factory=list)
     hotels: List[HotelInfo] = field(default_factory=list)
     car_rentals: List[CarRentalInfo] = field(default_factory=list)
-    destinations: List[str] = field(default_factory=list)
+    # List of (day_number, destination) pairs preserving itinerary order
+    destinations: List[Tuple[int, str]] = field(default_factory=list)
     dates: List[str] = field(default_factory=list)
     confirmation_numbers: List[str] = field(default_factory=list)
     package_name: Optional[str] = None
     total_days: Optional[int] = None
     total_nights: Optional[int] = None
+
+    def destination_names(self) -> List[str]:
+        """Return destination names without day numbers."""
+        return [dest for _, dest in self.destinations]
 
 
 class InfoExtractor:
@@ -341,7 +346,7 @@ class InfoExtractor:
         
         # PRIORITY 3: Destination-based accommodation (fallback)
         # Get known destinations to create generic hotel references
-        destinations = self.extract_locations(text)
+        destinations = [d for _, d in self.extract_locations(text)]
         for destination in destinations:
             # Look for accommodation references for this destination
             city_patterns = [
@@ -559,8 +564,31 @@ class InfoExtractor:
             days = nights + 1
         return {'total_days': days, 'total_nights': nights}
 
-    def extract_locations(self, text: str) -> List[str]:
-        """Extract INTELLIGENT destinations - parse itinerary structure and global destinations."""
+    def extract_locations(self, text: str) -> List[Tuple[int, str]]:
+        """Extract destinations with their day numbers from itinerary text.
+
+        Returns a list of ``(day_number, destination)`` pairs preserving the
+        order they appear in the source text. If day numbers aren't explicitly
+        mentioned, destinations are enumerated in the order found.
+        """
+
+        # First try to find explicit day-to-destination mappings like
+        # "Day 1 – Paris" or "Day 2: Rome"
+        day_locations: List[Tuple[int, str]] = []
+        day_pattern = r'Day\s*(\d+)\s*[\-\u2013\u2014:]+\s*([A-Za-z][A-Za-z\s]+)'
+        for match in re.finditer(day_pattern, text, re.IGNORECASE):
+            day = int(match.group(1))
+            destination = self._clean_destination_name(match.group(2).strip())
+            if destination:
+                day_locations.append((day, destination))
+
+        if day_locations:
+            # Sort by day to ensure chronological order and remove duplicates
+            day_locations.sort(key=lambda x: x[0])
+            logger.info(f"Found day-based destinations: {day_locations}")
+            return day_locations
+
+        # Fallback: infer destinations without explicit day markers
         locations = []
         
         # PRIORITY 1: Parse MakeMyTrip itinerary format (most reliable)
@@ -613,89 +641,15 @@ class InfoExtractor:
                         locations.append(destination_text)
                         logger.info(f"Found trip destination: {destination_text}")
         
-        # PRIORITY 3: Global cities database (not just European!)
-        global_cities = {
-            # Middle East & Asia
-            'Dubai': ['Dubai', 'dubai'],
-            'Singapore': ['Singapore', 'singapore'],
-            'Bangkok': ['Bangkok', 'bangkok'],
-            'Tokyo': ['Tokyo', 'tokyo'],
-            'Hong Kong': ['Hong Kong', 'hong kong'],
-            'Istanbul': ['Istanbul', 'istanbul'],
-            'Doha': ['Doha', 'doha'],
-            # Europe
-            'Paris': ['Paris', 'paris'],
-            'Rome': ['Rome', 'rome', 'Roma'], 
-            'Venice': ['Venice', 'venice', 'Venezia'],
-            'Amsterdam': ['Amsterdam', 'amsterdam'],
-            'Brussels': ['Brussels', 'brussels'],
-            'Florence': ['Florence', 'florence', 'Firenze'],
-            'Milan': ['Milan', 'milan', 'Milano'],
-            'Barcelona': ['Barcelona', 'barcelona'],
-            'Madrid': ['Madrid', 'madrid'],
-            'Munich': ['Munich', 'munich', 'München'],
-            'Vienna': ['Vienna', 'vienna', 'Wien'],
-            'Zurich': ['Zurich', 'zurich'],
-            'Prague': ['Prague', 'prague', 'Praha'],
-            'Berlin': ['Berlin', 'berlin'],
-            'London': ['London', 'london'],
-            # Americas
-            'New York': ['New York', 'new york'],
-            'Los Angeles': ['Los Angeles', 'los angeles'],
-            'Miami': ['Miami', 'miami'],
-            'Toronto': ['Toronto', 'toronto'],
-        }
-        
-        # Search for global cities in text
-        text_lower = text.lower()
-        for standard_city, variants in global_cities.items():
-            for variant in variants:
-                # Use word boundaries to avoid partial matches
-                pattern = r'\b' + re.escape(variant) + r'\b'
-                if re.search(pattern, text_lower) and standard_city not in locations:
-                    locations.append(standard_city)
-                    logger.info(f"Found global destination: {standard_city}")
-                    break
-        
-        # PRIORITY 4: Only use airport codes for arrival destinations (not departures)
-        destination_airport_patterns = [
-            r'to\s+([A-Z]{3})\b',  # "to DXB"
-            r'arrive.*?([A-Z]{3})\b',  # "arrive DXB"
-            r'destination.*?([A-Z]{3})\b',  # "destination DXB"
-        ]
-        
-        # Enhanced airport mapping
-        airport_to_city = {
-            # Popular destinations
-            'DXB': 'Dubai', 'SIN': 'Singapore', 'NRT': 'Tokyo', 'HKG': 'Hong Kong',
-            'DOH': 'Doha', 'IST': 'Istanbul', 'BKK': 'Bangkok',
-            # European destinations
-            'CDG': 'Paris', 'ORY': 'Paris', 'FCO': 'Rome', 'CIA': 'Rome',
-            'VCE': 'Venice', 'AMS': 'Amsterdam', 'BRU': 'Brussels',
-            'FLR': 'Florence', 'MXP': 'Milan', 'LIN': 'Milan',
-            'BCN': 'Barcelona', 'MAD': 'Madrid', 'MUC': 'Munich',
-            'VIE': 'Vienna', 'ZUR': 'Zurich', 'PRG': 'Prague',
-            # Avoid Indian departure airports unless clearly destinations
-        }
-        
-        for pattern in destination_airport_patterns:
-            matches = re.finditer(pattern, text, re.IGNORECASE)
-            for match in matches:
-                airport_code = match.group(1)
-                if airport_code in airport_to_city:
-                    city = airport_to_city[airport_code]
-                    if city not in locations:
-                        locations.append(city)
-                        logger.info(f"Found destination from airport: {city} ({airport_code})")
-        
         # Remove duplicates while preserving order
         unique_locations = []
         for loc in locations:
             if loc not in unique_locations:
                 unique_locations.append(loc)
-        
-        logger.info(f"Final cleaned destinations: {unique_locations}")
-        return unique_locations
+
+        paired_locations = [(i, dest) for i, dest in enumerate(unique_locations, start=1)]
+        logger.info(f"Final cleaned destinations: {paired_locations}")
+        return paired_locations
     
     def _clean_destination_name(self, name: str) -> Optional[str]:
         """Clean and validate destination names."""
@@ -819,11 +773,12 @@ class InfoExtractor:
 
         itinerary.total_days = days
         itinerary.total_nights = nights
-        
+
         if itinerary.total_days or itinerary.total_nights:
             logger.info(
                 f"Trip duration: {itinerary.total_days or '?'} days / {itinerary.total_nights or '?'} nights"
             )
+
         logger.info(f"Extracted {len(itinerary.flights)} flights, {len(itinerary.hotels)} hotels")
 
         return itinerary
