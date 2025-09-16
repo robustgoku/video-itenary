@@ -19,6 +19,21 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 
+def _dynamic_currency(value: float, *, minimum_decimals: int = 2, maximum_decimals: int = 6) -> str:
+    """Return a currency string with enough precision for small numbers."""
+
+    if value == 0:
+        return "$0.00"
+
+    decimals = minimum_decimals
+    abs_value = abs(value)
+
+    while decimals < maximum_decimals and abs_value < 10 ** (-decimals):
+        decimals += 1
+
+    return f"${value:.{decimals}f}"
+
+
 @dataclass
 class CostConfig:
     """Configuration values for cost estimation."""
@@ -82,5 +97,17 @@ if __name__ == "__main__":
     )
     result = estimate_cost(args.videos, cfg)
 
-    print(f"Per-video cost: ${result['per_video']:.4f}")
-    print(f"Daily cost ({args.videos} videos): ${result['total']:.2f}")
+    per_video_cents = result['per_video'] * 100
+    if per_video_cents < 0.1:
+        cents_precision = 4
+    elif per_video_cents < 1:
+        cents_precision = 3
+    else:
+        cents_precision = 2
+
+    per_video_display = _dynamic_currency(result['per_video'], minimum_decimals=4, maximum_decimals=8)
+    total_display = _dynamic_currency(result['total'], minimum_decimals=2, maximum_decimals=2)
+    cents_display = f"{per_video_cents:.{cents_precision}f}"
+
+    print(f"Per-video cost: {per_video_display} ({cents_display}¢)")
+    print(f"Daily cost ({args.videos} videos): {total_display}")
