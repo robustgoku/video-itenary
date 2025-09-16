@@ -281,6 +281,7 @@ class ItineraryNarrationGenerator:
         that visuals and audio can be synchronized later.
         """
         segments: List[dict] = []
+        missing_segments: List[str] = []
 
         # Summary/Title card
         summary_parts = []
@@ -290,25 +291,33 @@ class ItineraryNarrationGenerator:
             summary_parts.append(f"{itinerary_data.total_days} Days / {itinerary_data.total_nights} Nights")
         summary_text = " - ".join(summary_parts) if summary_parts else "Your Trip"
         summary_audio = self.tts.generate_audio(summary_text, "summary_narration.wav")
+        summary_silent = False
         if not summary_audio:
             duration = max(1.0, len(summary_text.split()) * 0.4)
             summary_audio = self._create_silent_audio(duration, "summary_narration.wav")
+            summary_silent = True
+            missing_segments.append("summary")
         segments.append({
             "type": "summary",
             "text": summary_text,
-            "audio": summary_audio
+            "audio": summary_audio,
+            "missing_narration": summary_silent
         })
 
         # Intro
         intro_script = self.create_intro_script(len(itinerary_data.destinations))
         intro_audio = self.tts.generate_audio(intro_script, "intro_narration.wav")
+        intro_silent = False
         if not intro_audio:
             duration = max(1.0, len(intro_script.split()) * 0.4)
             intro_audio = self._create_silent_audio(duration, "intro_narration.wav")
+            intro_silent = True
+            missing_segments.append("intro")
         segments.append({
             "type": "intro",
             "text": intro_script,
-            "audio": intro_audio
+            "audio": intro_audio,
+            "missing_narration": intro_silent
         })
 
         # Flights
@@ -321,14 +330,18 @@ class ItineraryNarrationGenerator:
             flight_script = self.create_flight_script(flight)
             filename = f"flight_{i}_narration.wav"
             flight_audio = self.tts.generate_audio(flight_script, filename)
+            flight_silent = False
             if not flight_audio:
                 duration = max(1.0, len(flight_script.split()) * 0.4)
                 flight_audio = self._create_silent_audio(duration, filename)
+                flight_silent = True
+                missing_segments.append(f"flight_{i}")
             segments.append({
                 "type": "flight",
                 "text": flight_script,
                 "audio": flight_audio,
-                "meta": flight
+                "meta": flight,
+                "missing_narration": flight_silent
             })
             
         # Hotels
@@ -336,14 +349,18 @@ class ItineraryNarrationGenerator:
             hotel_script = self.create_hotel_script(hotel)
             filename = f"hotel_{i}_narration.wav"
             hotel_audio = self.tts.generate_audio(hotel_script, filename)
+            hotel_silent = False
             if not hotel_audio:
                 duration = max(1.0, len(hotel_script.split()) * 0.4)
                 hotel_audio = self._create_silent_audio(duration, filename)
+                hotel_silent = True
+                missing_segments.append(f"hotel_{i}")
             segments.append({
                 "type": "hotel",
                 "text": hotel_script,
                 "audio": hotel_audio,
-                "meta": hotel
+                "meta": hotel,
+                "missing_narration": hotel_silent
             })
 
         # Destinations
@@ -351,27 +368,38 @@ class ItineraryNarrationGenerator:
             dest_script = self.create_destination_script(destination)
             filename = f"destination_{i}_narration.wav"
             dest_audio = self.tts.generate_audio(dest_script, filename)
+            dest_silent = False
             if not dest_audio:
                 duration = max(1.0, len(dest_script.split()) * 0.4)
                 dest_audio = self._create_silent_audio(duration, filename)
+                dest_silent = True
+                missing_segments.append(f"destination_{i}")
             segments.append({
                 "type": "destination",
                 "text": dest_script,
                 "audio": dest_audio,
                 "meta": destination,
-                "day": i
+                "day": i,
+                "missing_narration": dest_silent
             })
 
         # Conclusion
         conclusion_script = self.create_conclusion_script()
         conclusion_audio = self.tts.generate_audio(conclusion_script, "conclusion_narration.wav")
+        conclusion_silent = False
         if not conclusion_audio:
             duration = max(1.0, len(conclusion_script.split()) * 0.4)
             conclusion_audio = self._create_silent_audio(duration, "conclusion_narration.wav")
+            conclusion_silent = True
+            missing_segments.append("conclusion")
         segments.append({
             "type": "conclusion",
             "text": conclusion_script,
-            "audio": conclusion_audio
+            "audio": conclusion_audio,
+            "missing_narration": conclusion_silent
         })
+
+        if missing_segments:
+            logger.warning("Missing narration for segments: %s", ", ".join(missing_segments))
 
         return segments

@@ -411,6 +411,13 @@ class VideoGenerator:
                 during development runs.
         """
 
+        silent_segs = [seg.get("type") for seg in segments if seg.get("missing_narration")]
+        if silent_segs and not allow_silent:
+            logger.error(
+                "Silent audio detected for segments: %s", ", ".join(silent_segs)
+            )
+            return None
+
         try:
             clips: List[VideoClip] = []
             for i, seg in enumerate(segments):
