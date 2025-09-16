@@ -248,7 +248,7 @@ class EnhancedContentAugmenter:
                 img = img.convert('RGB')
                 
                 # Resize to video dimensions
-                img = img.resize((1920, 1080), Image.Resampling.LANCZOS)
+                img = img.resize((1080, 1920), Image.Resampling.LANCZOS)
                 
                 # Add subtle enhancements
                 enhancer = ImageEnhance.Brightness(img)
@@ -309,7 +309,7 @@ class EnhancedContentAugmenter:
     
     def create_enhanced_placeholder(self, category: str, text: str) -> str:
         """Create enhanced placeholder with gradients and effects."""
-        width, height = 1920, 1080
+        width, height = 1080, 1920
         
         # Color schemes for different categories
         color_schemes = {

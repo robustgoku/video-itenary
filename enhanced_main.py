@@ -686,7 +686,7 @@ class EnhancedItineraryVideoGenerator:
             enhanced_script = self.learning_system.generate_improved_script(json_itinerary)
             
             # Enhance with cloud LLM if available
-            cloud_enhancer = create_cloud_llm_enhancer()
+            cloud_enhancer = create_cloud_llm_enhancer(cost_tracker=self.cost_tracker)
             if cloud_enhancer.available_service and not text_only:
                 logger.info(f"🤖 Enhancing script with {cloud_enhancer.available_service.upper()}")
                 
@@ -1174,6 +1174,12 @@ class EnhancedItineraryVideoGenerator:
             pdf_parser = PDFParser(pdf_path)
             raw_text = pdf_parser.extract_text()
             
+            # Extract actual hotels from the PDF data
+            hotels_list = []
+            if hasattr(itinerary_data, 'hotels') and itinerary_data.hotels:
+                hotels_list = [hotel.name for hotel in itinerary_data.hotels if hotel.name]
+                logger.info(f"📋 Adding {len(hotels_list)} hotels to JSON: {hotels_list[:3]}{'...' if len(hotels_list) > 3 else ''}")
+
             # Create JSON structure similar to user_itinerary.json
             json_data = {
                 "task_id": str(uuid.uuid4()),
@@ -1186,6 +1192,7 @@ class EnhancedItineraryVideoGenerator:
                 "finished_at": None,
                 "video_url": None,
                 "destinations": [],
+                "hotels": hotels_list,  # ✅ NOW INCLUDES ACTUAL HOTELS!
                 "highlights": []
             }
             

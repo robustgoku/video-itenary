@@ -359,10 +359,11 @@ class InfoExtractor:
             has_accommodation = any(re.search(pattern, text, re.IGNORECASE) 
                                   for pattern in city_patterns)
             
-            if has_accommodation:
-                generic_name = f"Hotel in {destination}"
-                if generic_name not in [h for h in found_hotels]:
-                    found_hotels.add(generic_name)
+            # REMOVED: No longer generate generic "Hotel in {destination}" names
+            # if has_accommodation:
+            #     generic_name = f"Hotel in {destination}"
+            #     if generic_name not in [h for h in found_hotels]:
+            #         found_hotels.add(generic_name)
         
         # Convert to HotelInfo objects
         global_cities = ['Dubai', 'Singapore', 'Bangkok', 'Tokyo', 'Hong Kong', 'Istanbul', 
@@ -413,14 +414,22 @@ class InfoExtractor:
         
         has_brand = any(brand in name.lower() for brand in hotel_brands)
         
-        # OR must be a clean generic format
-        clean_generic_patterns = [
-            r'^Hotel in [A-Z][a-z]+$',           # "Hotel in Dubai"
-            r'^[A-Z][a-z\s]+ Hotel$',            # "Casp Green House Hotel" 
-            r'^Hotel [A-Z][a-z\s]+$',            # "Hotel Libertel"
+        # OR must be a clean specific hotel format (NOT generic patterns)
+        specific_hotel_patterns = [
+            r'^[A-Z][a-z\s&\'-]+ Hotel$',       # "Casp Green House Hotel" 
+            r'^Hotel [A-Z][a-z\s&\'-]+$',       # "Hotel Libertel"
         ]
         
-        has_clean_format = any(re.match(pattern, name) for pattern in clean_generic_patterns)
+        # Filter out generic garbage patterns first
+        generic_garbage = [
+            r'^Hotel in [A-Z][a-z\s]+$',        # "Hotel in Rome" - REJECT
+        ]
+        
+        # Reject if it matches garbage patterns
+        if any(re.match(pattern, name) for pattern in generic_garbage):
+            return False
+        
+        has_clean_format = any(re.match(pattern, name) for pattern in specific_hotel_patterns)
         
         if not (has_brand or has_clean_format):
             return False
@@ -671,6 +680,8 @@ class InfoExtractor:
             'attraction', 'landmark', 'destination', 'location', 'place', 'city', 'country',
             # Countries (not cities)
             'france', 'spain', 'italy', 'germany', 'switzerland', 'austria', 'india', 'uae',
+            # Generic terms that aren't destinations
+            'europe', 'group', 'd group', 'departure', 'summer', 'winter', 'bonanza',
             # Common phrase fragments  
             'price of', 'cost of', 'part of', 'out of', 'kind of', 'type of', 'sort of',
             'one of', 'some of', 'all of', 'most of', 'rest of', 'best of', 'end of'

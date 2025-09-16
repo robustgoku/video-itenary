@@ -236,8 +236,8 @@ class EnhancedNarrationGenerator:
                 return name
                 
         # If no name found, use a default friendly name
-        logger.info("💡 No traveler name found, using 'Lucky' as default")
-        return "Lucky"
+        logger.info("💡 No traveler name found, using 'traveler' as default")
+        return "traveler"
     
     def _save_complete_script_with_greeting(self, complete_script: str, original_script: str):
         """Save the complete narration script with personal greeting to file."""

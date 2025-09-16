@@ -1530,7 +1530,7 @@ class EnhancedVideoGenerator:
                 if any(keyword in text for keyword in keywords):
                     return highlight
         
-        return 'Dubai Adventure'
+        return 'Travel Adventure'
     
     def _extract_location_from_segment(self, segment_info: Dict[str, Any], itinerary_data: Any) -> str:
         """Extract location from the current segment - SUPPORTS MULTIPLE DESTINATIONS."""
@@ -1561,9 +1561,9 @@ class EnhancedVideoGenerator:
                 ('marina', 'cruise', 'dhow', 'yacht'): 'Dubai Marina',
                 ('jumeirah', 'beach', 'palm island'): 'Jumeirah Beach',
                 ('frame', 'zabeel'): 'Zabeel Park',
-                ('mall', 'shopping', 'emirates'): 'Dubai Mall',
-                ('burj al arab', 'luxury hotel'): 'Jumeirah',
-                ('airport', 'terminal'): 'Dubai Airport'
+                ('mall', 'shopping', 'market'): 'Local Markets',
+                ('luxury hotel', 'premium'): 'Luxury Stay',
+                ('airport', 'terminal'): 'Travel Hub'
             }
             
             for keywords, location in location_mappings.items():
@@ -1891,32 +1891,36 @@ class EnhancedVideoGenerator:
             if any(keyword in text for keyword in keywords):
                 return highlight
                 
-        return 'Dubai Adventure'
+        return 'Travel Adventure'
     
     def _extract_location_from_segment(self, segment) -> str:
         """Extract main location from a single segment."""
         if not segment or 'text' not in segment:
-            return 'Dubai'
+            return 'Europe'
             
         text = segment['text'].lower()
         
-        # Location detection from segment text
-        if 'marina' in text:
-            return 'Dubai Marina'
-        elif 'burj khalifa' in text:
-            return 'Downtown Dubai'
-        elif 'frame' in text:
-            return 'Dubai Frame'
-        elif 'beach' in text or 'jumeirah' in text:
-            return 'Jumeirah Beach'
-        elif 'palm island' in text:
-            return 'Palm Island'
-        elif 'burj al arab' in text:
-            return 'Burj Al Arab'
-        elif 'desert' in text or 'safari' in text:
-            return 'Dubai Desert'
+        # Location detection from segment text - Extract from European context
+        if 'paris' in text or 'eiffel' in text or 'arc de triomphe' in text:
+            return 'Paris'
+        elif 'rome' in text or 'colosseum' in text or 'vatican' in text:
+            return 'Rome' 
+        elif 'amsterdam' in text:
+            return 'Amsterdam'
+        elif 'zurich' in text:
+            return 'Zurich'
+        elif 'pisa' in text:
+            return 'Pisa'
+        elif 'engelberg' in text:
+            return 'Engelberg'
+        elif 'padova' in text:
+            return 'Padova'
+        elif 'mannheim' in text:
+            return 'Mannheim'
+        elif 'europe' in text or 'european' in text:
+            return 'Europe'
         
-        return 'Dubai'
+        return 'Europe'
     
     def add_makemytrip_branding(self, video_clip: VideoClip) -> VideoClip:
         """Add MakeMyTrip branding overlay to video using simple color overlay."""

@@ -79,31 +79,36 @@ class JsonItineraryData:
             self.created_at = datetime.now().isoformat()
             self.started_at = self.created_at
         
-        # Extract destinations and hotels
-        self.hotels = []
+        # Extract destinations and activities (NOT hotels - highlights are tourist activities)
         self.destinations = set()
         max_day = 0
         
         for highlight in self.highlights:
-            # Extract hotel names
-            self.hotels.append(highlight.title)
+            # DO NOT add activity titles to hotels - they are tourist activities, not accommodations
             max_day = max(max_day, highlight.day)
             
-            # Extract destination cities from hotel names
-            city = self._extract_city_from_hotel_name(highlight.title)
+            # Extract destination cities from activity locations/context
+            city = self._extract_city_from_activity_name(highlight.title)
             if city:
                 self.destinations.add(city)
         
-        # Also extract destinations from complex JSON if available
+        # Extract actual hotels and destinations from JSON if available
         if self.raw_json:
             self._extract_destinations_from_complex_json()
+            self._extract_actual_hotels_from_json()
         
-        self.destinations = list(self.destinations)
+        # If hotels field is already populated from JSON, keep it
+        if not hasattr(self, 'hotels') or not self.hotels:
+            self.hotels = []
+        
+        # Convert destinations set to list AFTER all extraction is complete
+        self.destinations = sorted(list(self.destinations)) if self.destinations else []
         self.total_days = max_day
         
         logger.info(f"📋 Parsed JSON itinerary: {len(self.highlights)} highlights, {self.total_days} days")
         logger.info(f"🏨 Hotels: {self.hotels}")
         logger.info(f"🏛️ Destinations: {self.destinations}")
+        logger.info(f"🎯 Activities: {[h.title for h in self.highlights[:5]]}{'...' if len(self.highlights) > 5 else ''}")
     
     def _parse_complex_json_format(self):
         """Parse the complex trip_planner_response_list JSON format"""
@@ -171,9 +176,9 @@ class JsonItineraryData:
         except Exception as e:
             logger.error(f"❌ Failed to extract destinations from complex JSON: {e}")
 
-    def _extract_city_from_hotel_name(self, hotel_name: str) -> Optional[str]:
-        """Extract city names from hotel names using common patterns"""
-        hotel_lower = hotel_name.lower()
+    def _extract_city_from_activity_name(self, activity_name: str) -> Optional[str]:
+        """Extract city names from activity names using common patterns"""
+        activity_lower = activity_name.lower()
         
         # European cities mapping
         city_keywords = {
@@ -193,10 +198,42 @@ class JsonItineraryData:
         }
         
         for city, keywords in city_keywords.items():
-            if any(keyword in hotel_lower for keyword in keywords):
+            if any(keyword in activity_lower for keyword in keywords):
                 return city.title()
         
         return None
+    
+    def _extract_actual_hotels_from_json(self):
+        """Extract actual hotel information from JSON if available"""
+        try:
+            # Check if hotels are already provided in the raw JSON
+            if 'hotels' in self.raw_json and self.raw_json['hotels']:
+                self.hotels = self.raw_json['hotels']
+                logger.info(f"✅ Found {len(self.hotels)} hotels in JSON data")
+            else:
+                logger.info("ℹ️ No hotels array found in JSON data")
+                
+            # Also extract destinations from the raw JSON if they exist
+            if 'destinations' in self.raw_json and self.raw_json['destinations']:
+                destinations_raw = self.raw_json['destinations']
+                # Handle both formats: ["City1", "City2"] or [[1, "City1"], [2, "City2"]]
+                if destinations_raw and isinstance(destinations_raw[0], list):
+                    # Format: [[1, "City1"], [2, "City2"]]
+                    for dest_pair in destinations_raw:
+                        if len(dest_pair) >= 2:
+                            self.destinations.add(dest_pair[1])
+                else:
+                    # Format: ["City1", "City2"]
+                    for dest in destinations_raw:
+                        if isinstance(dest, str):
+                            self.destinations.add(dest)
+                
+                logger.info(f"✅ Found {len(self.destinations)} destinations in JSON data: {list(self.destinations)}")
+            else:
+                logger.info("ℹ️ No destinations array found in JSON data")
+                
+        except Exception as e:
+            logger.error(f"❌ Failed to extract hotels/destinations from JSON: {e}")
 
 class JsonItineraryParser:
     """Parser for JSON itinerary data"""
@@ -218,6 +255,8 @@ class JsonItineraryParser:
     def parse_json_data(self, data: Dict[str, Any]) -> JsonItineraryData:
         """Parse JSON dictionary into structured itinerary data"""
         try:
+            # Set raw_json first so extraction methods can access it
+            data['raw_json'] = data.copy()
             itinerary = JsonItineraryData(**data)
             logger.info(f"✅ Successfully parsed JSON itinerary: {itinerary.itinerary_id}")
             return itinerary

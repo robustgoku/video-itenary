@@ -68,6 +68,17 @@ class CloudLLMEnhancer:
             
             if response.status_code == 200:
                 result = response.json()
+                
+                # Extract token usage for cost tracking
+                usage = result.get('usage', {})
+                input_tokens = usage.get('prompt_tokens', 0)
+                output_tokens = usage.get('completion_tokens', 0)
+                
+                # Track the cost if cost_tracker is available
+                if hasattr(self, 'cost_tracker') and self.cost_tracker:
+                    self.cost_tracker.add_openai_cost(input_tokens, output_tokens)
+                    logger.info(f"💰 OpenAI cost tracked: {input_tokens} input + {output_tokens} output tokens")
+                
                 return result['choices'][0]['message']['content'].strip()
             else:
                 logger.error(f"OpenAI API error: {response.status_code} - {response.text}")
@@ -335,9 +346,11 @@ Script:"""
             self._extract_real_hotels(data)
         )
 
-def create_cloud_llm_enhancer() -> CloudLLMEnhancer:
+def create_cloud_llm_enhancer(cost_tracker=None) -> CloudLLMEnhancer:
     """Factory function to create cloud LLM enhancer."""
-    return CloudLLMEnhancer()
+    enhancer = CloudLLMEnhancer()
+    enhancer.cost_tracker = cost_tracker
+    return enhancer
 
 # Quick test
 if __name__ == "__main__":
