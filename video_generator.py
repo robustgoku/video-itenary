@@ -128,15 +128,35 @@ class VideoGenerator:
         
         if not durations:
             durations = [self.timing_settings['image_duration']] * len(image_paths)
-        
+        else:
+            durations = list(durations)
+            if durations:
+                # Pad missing durations by repeating the last known value so
+                # that each image has an explicit duration. This prevents the
+                # ``zip`` truncation behaviour that previously caused overlay
+                # text to drift out of sync with the visuals when callers
+                # supplied fewer durations than images.
+                last_duration = durations[-1]
+                durations.extend([last_duration] * (len(image_paths) - len(durations)))
+            else:
+                durations = [self.timing_settings['image_duration']] * len(image_paths)
+
         if not texts:
             texts = [''] * len(image_paths)
-        
-        for i, (image_path, duration, text) in enumerate(zip(image_paths, durations, texts)):
+        else:
+            texts = list(texts)
+            if len(texts) < len(image_paths):
+                # Fill any missing overlay entries with blanks so images later
+                # in the sequence never inherit text meant for other frames.
+                texts.extend([''] * (len(image_paths) - len(texts)))
+
+        for i, image_path in enumerate(image_paths):
+            duration = durations[i] if i < len(durations) else self.timing_settings['image_duration']
+            text = texts[i] if i < len(texts) else ''
             try:
                 # Prepare image
                 processed_image = self.prepare_image(image_path)
-                
+
                 # Create image clip
                 img_clip = ImageClip(processed_image).set_duration(duration)
                 
@@ -262,11 +282,29 @@ class VideoGenerator:
             
             # Create main content clips
             if image_paths:
-                main_clips = self.create_image_sequence(
-                    image_paths, 
-                    texts=segment_texts
-                )
-                clips.extend(main_clips)
+                remove_title_image = len(image_paths) > 1
+                main_image_paths = image_paths[1:] if remove_title_image else image_paths
+
+                main_texts = None
+                if segment_texts:
+                    segment_texts_list = list(segment_texts)
+                    if remove_title_image and len(segment_texts_list) == len(image_paths):
+                        # Drop the first overlay entry when the first image is
+                        # reused as the title background so that text remains
+                        # aligned with the subsequent visuals.
+                        main_texts = segment_texts_list[1:]
+                    else:
+                        main_texts = segment_texts_list
+
+                if main_image_paths:
+                    if main_texts and len(main_texts) > len(main_image_paths):
+                        main_texts = main_texts[:len(main_image_paths)]
+
+                    main_clips = self.create_image_sequence(
+                        main_image_paths,
+                        texts=main_texts
+                    )
+                    clips.extend(main_clips)
             
             # Concatenate all clips
             if clips:
