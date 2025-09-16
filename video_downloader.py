@@ -312,11 +312,22 @@ class VideoDownloader:
         return self.get_travel_videos(search_terms)
     
     def get_destination_videos(self, destinations: List[str]) -> List[str]:
-        """Get destination-specific videos."""
+        """Get destination-specific videos.
+
+        Accepts either a list of destination names or (day, name) pairs.
+        """
         search_terms = []
-        
+
+        # Normalise to destination names
+        dest_names = []
+        for d in destinations:
+            if isinstance(d, (list, tuple)) and len(d) >= 2:
+                dest_names.append(d[1])
+            else:
+                dest_names.append(str(d))
+
         # Add destination-specific terms
-        for dest in destinations[:3]:  # Limit destinations
+        for dest in dest_names[:3]:  # Limit destinations
             dest_clean = dest.strip().lower()
             if len(dest_clean) > 2:  # Valid destination
                 search_terms.extend([
