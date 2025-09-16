@@ -158,10 +158,13 @@ class SampleLearningSystem:
     def _analyze_pdf_content(self, analysis: SampleAnalysis):
         """Extract content patterns from PDF"""
         try:
-            # Use existing PDF parser
-            from .pdf_parser import PDFParser
-            from .info_extractor import InfoExtractor
-            
+            try:
+                from .pdf_parser import PDFParser  # type: ignore
+                from .info_extractor import InfoExtractor  # type: ignore
+            except ImportError:
+                from pdf_parser import PDFParser
+                from info_extractor import InfoExtractor
+
             pdf_parser = PDFParser(analysis.pdf_path)
             text = pdf_parser.extract_text_pdfplumber() or pdf_parser.extract_text_pymupdf()
             
