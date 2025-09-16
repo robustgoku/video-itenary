@@ -13,7 +13,7 @@ import io
 import tempfile
 import time
 from urllib.parse import quote_plus
-from .video_downloader import create_video_downloader
+from video_downloader import create_video_downloader
 
 # Load environment variables from .env file
 try:

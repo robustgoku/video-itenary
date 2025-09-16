@@ -12,7 +12,7 @@ import re
 
 # Premium voice generation
 try:
-    from pdf_itinerary_video.premium_voice import create_premium_voice_generator
+    from premium_voice import create_premium_voice_generator
     PREMIUM_VOICE_AVAILABLE = True
 except ImportError:
     PREMIUM_VOICE_AVAILABLE = False
