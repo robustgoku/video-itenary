@@ -430,7 +430,7 @@ class InfoExtractor:
             # Service/operation words
             'pick-up', 'drop-off', 'transfer', 'sightseeing', 'cruise', 'activity', 'service',
             'booking', 'package', 'travel', 'tour', 'experience', 'journey', 'visit',
-            # Descriptive words  
+            # Descriptive words
             'based on', 'discretion', 'category', 'similar', 'luxurious', 'comfortable',
             'amenities', 'rating', 'standard', 'available', 'provided', 'facilities',
             # Time/schedule words
@@ -439,12 +439,13 @@ class InfoExtractor:
             # Location descriptors (not actual names)
             'where bus', 'back to your', 'from where', 'drive back', 'most luxurious',
             # Generic words that indicate it's not a proper name
-            'with a', 'of a', 'at dubai', 'in dubai', 'category booked', 'solely based'
+            'with a', 'of a', 'at dubai', 'in dubai', 'category booked', 'solely based',
+            'group'
         ]
-        
+
         if any(garbage in name.lower() for garbage in garbage_phrases):
             return False
-            
+
         # Additional format checks
         word_count = len(name.split())
         if word_count > 6:  # Too many words for a hotel name
@@ -677,12 +678,15 @@ class InfoExtractor:
         ]
         
         # Must be proper city/destination format
+        words = name.split()
+
         if (len(name) < 3 or len(name) > 20 or
             any(garbage in name.lower() for garbage in garbage_phrases) or
-            name.lower().startswith(('m ', 'n ', 'in ', 'at ', 'the ')) or  
-            len(name.split()) > 3):  # Too many words
+            name.lower().startswith(('m ', 'n ', 'in ', 'at ', 'the ')) or
+            len(words) > 3 or
+            any(len(word) == 1 for word in words)):  # Too many or too short words
             return None
-            
+
         return name
     
     def extract_confirmation_numbers(self, text: str) -> List[str]:

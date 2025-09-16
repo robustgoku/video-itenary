@@ -79,32 +79,114 @@ class JsonItineraryData:
             self.created_at = datetime.now().isoformat()
             self.started_at = self.created_at
         
-        # Extract destinations and hotels
-        self.hotels = []
-        self.destinations = set()
+        # Extract destinations and hotels, preferring values provided in JSON
+        provided_hotels = self.hotels if isinstance(self.hotels, list) else []
+        provided_destinations = self.destinations if isinstance(self.destinations, list) else []
+
+        self.hotels = self._normalize_provided_hotels(provided_hotels)
+        self.destinations = self._normalize_provided_destinations(provided_destinations)
+
         max_day = 0
-        
+
         for highlight in self.highlights:
-            # Extract hotel names
-            self.hotels.append(highlight.title)
-            max_day = max(max_day, highlight.day)
-            
-            # Extract destination cities from hotel names
+            highlight_day = getattr(highlight, 'day', 0) or 0
+            max_day = max(max_day, highlight_day)
+
+            # Only use highlight titles as hotels when none provided
+            if not self.hotels and self._looks_like_hotel(highlight.title):
+                self._append_unique(self.hotels, self._clean_text(highlight.title))
+
             city = self._extract_city_from_hotel_name(highlight.title)
             if city:
-                self.destinations.add(city)
-        
+                self._append_unique(self.destinations, city)
+
+        # Derive destinations from provided hotel list
+        for hotel_name in self.hotels:
+            city = self._extract_city_from_hotel_name(hotel_name)
+            if city:
+                self._append_unique(self.destinations, city)
+
         # Also extract destinations from complex JSON if available
         if self.raw_json:
-            self._extract_destinations_from_complex_json()
-        
-        self.destinations = list(self.destinations)
-        self.total_days = max_day
-        
+            for city in self._extract_destinations_from_complex_json():
+                self._append_unique(self.destinations, city)
+
+        if max_day and self.total_days:
+            self.total_days = max(self.total_days, max_day)
+        else:
+            self.total_days = max_day or self.total_days
+
         logger.info(f"📋 Parsed JSON itinerary: {len(self.highlights)} highlights, {self.total_days} days")
         logger.info(f"🏨 Hotels: {self.hotels}")
         logger.info(f"🏛️ Destinations: {self.destinations}")
-    
+
+    @staticmethod
+    def _append_unique(collection: List[str], value: str):
+        if value and value not in collection:
+            collection.append(value)
+
+    def _clean_text(self, value: Any) -> str:
+        if not isinstance(value, str):
+            return ""
+
+        return " ".join(value.split()).strip()
+
+    def _normalize_provided_hotels(self, hotels: List[Any]) -> List[str]:
+        normalized: List[str] = []
+
+        for hotel in hotels:
+            if isinstance(hotel, dict):
+                name = hotel.get('name') or hotel.get('title')
+            else:
+                name = hotel
+
+            if not isinstance(name, str):
+                continue
+
+            cleaned = self._clean_text(name)
+            if cleaned:
+                self._append_unique(normalized, cleaned)
+
+        return normalized
+
+    def _normalize_provided_destinations(self, destinations: List[Any]) -> List[str]:
+        normalized: List[str] = []
+
+        for destination in destinations:
+            if isinstance(destination, (list, tuple)) and destination:
+                candidate = destination[-1]
+            else:
+                candidate = destination
+
+            if not isinstance(candidate, str):
+                continue
+
+            cleaned = self._clean_text(candidate)
+            if cleaned:
+                self._append_unique(normalized, cleaned)
+
+        return normalized
+
+    def _looks_like_hotel(self, title: str) -> bool:
+        if not title:
+            return False
+
+        text = title.lower()
+        accommodation_keywords = [
+            'hotel', 'resort', 'inn', 'suite', 'suites', 'villa', 'lodg', 'palace',
+            'guest house', 'guesthouse', 'house', 'riad', 'ryokan', 'camp', 'bnb',
+            'chalet', 'apart'
+        ]
+        exclusion_keywords = [
+            'tour', 'visit', 'experience', 'sightseeing', 'cruise', 'safari',
+            'excursion', 'adventure', 'pass', 'ticket', 'transfer'
+        ]
+
+        if any(exclusion in text for exclusion in exclusion_keywords):
+            return False
+
+        return any(keyword in text for keyword in accommodation_keywords)
+
     def _parse_complex_json_format(self):
         """Parse the complex trip_planner_response_list JSON format"""
         try:
@@ -154,22 +236,28 @@ class JsonItineraryData:
         except Exception as e:
             logger.error(f"❌ Failed to parse complex JSON format: {e}")
     
-    def _extract_destinations_from_complex_json(self):
+    def _extract_destinations_from_complex_json(self) -> List[str]:
         """Extract destination cities from complex JSON structure"""
+        destinations: List[str] = []
+
         try:
             trip_data = self.raw_json.get('trip_planner_response_list', [])
             if not trip_data:
-                return
-            
+                return destinations
+
             itinerary = trip_data[0].get('itinerary', [])
-            
+
             for day_data in itinerary:
                 city = day_data.get('city', '')
-                if city and city not in ['Bengaluru']:  # Skip departure city
-                    self.destinations.add(city)
-                    
+                if city and city not in ['Bengaluru']:
+                    cleaned = self._clean_text(city)
+                    if cleaned:
+                        destinations.append(cleaned)
+
         except Exception as e:
             logger.error(f"❌ Failed to extract destinations from complex JSON: {e}")
+
+        return destinations
 
     def _extract_city_from_hotel_name(self, hotel_name: str) -> Optional[str]:
         """Extract city names from hotel names using common patterns"""
