@@ -467,7 +467,7 @@ class EnhancedContentAugmenter:
             dest_count = min(len(itinerary_data.destinations), 6)
             dest_time_per = 12 / dest_count if dest_count > 0 else 2
 
-            for _, dest in itinerary_data.destinations[:6]:  # Top 6 destinations
+            for day, dest in itinerary_data.destinations[:6]:  # Top 6 destinations
                 timeline['segments'].append({
                     'type': 'destination_showcase',
                     'duration': dest_time_per,

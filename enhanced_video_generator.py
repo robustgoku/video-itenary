@@ -515,6 +515,7 @@ class EnhancedVideoGenerator:
         
         for i, segment in enumerate(segments):
             duration = max(2.0, segment['duration'])
+            logger.info(f"DEBUG: Processing segment {i}: {segment.get('text', 'N/A')[:50]}... duration={duration}")
             
             # Use pre-ordered video or find exact match
             matching_video = ordered_matches.get(i) or self._find_exact_matching_video(segment, video_paths)
@@ -543,25 +544,31 @@ class EnhancedVideoGenerator:
                     fallback_video = video_paths[i % len(video_paths)]
                     logger.warning(f"⚠️  REUSING VIDEO: All videos used, reusing for '{segment['text'][:30]}...'")
                 
-                clip = self._create_video_clip_from_file(
-                    fallback_video, 
-                    duration, 
-                    segment['keywords']
-                )
+                logger.info(f"DEBUG: fallback_video = {fallback_video}")
                 if fallback_video:
+                    clip = self._create_video_clip_from_file(
+                        fallback_video, 
+                        duration, 
+                        segment['keywords']
+                    )
                     used_videos.add(fallback_video)
+                    logger.info(f"DEBUG: Created clip from fallback_video: {clip}")
+                else:
+                    clip = None
+                    logger.info("DEBUG: fallback_video is None, setting clip to None")
                 
                 if matching_video and matching_video in used_videos:
-                    logger.warning(f"⚠️  ALREADY USED: '{segment['text'][:30]}...' → smart fallback: {os.path.basename(fallback_video)}")
+                    fallback_name = os.path.basename(fallback_video) if fallback_video else "None"
+                    logger.warning(f"⚠️  ALREADY USED: '{segment['text'][:30]}...' → smart fallback: {fallback_name}")
                 else:
-                    logger.info(f"🔄 SMART FALLBACK: '{segment['text'][:30]}...' → {os.path.basename(fallback_video)}")
+                    fallback_name = os.path.basename(fallback_video) if fallback_video else "None" 
+                    logger.info(f"🔄 SMART FALLBACK: '{segment['text'][:30]}...' → {fallback_name}")
             
             if not clip and image_paths:
                 # Last resort: use image
-                clip = self.create_simple_image_clip(
-                    image_paths[i % len(image_paths)], 
-                    duration
-                )
+                image_path = image_paths[i % len(image_paths)]
+                logger.info(f"DEBUG: Creating image clip from: {image_path}")
+                clip = self.create_simple_image_clip(image_path, duration)
             
             if clip:
                 clips.append(clip)
@@ -1281,7 +1288,9 @@ class EnhancedVideoGenerator:
                 video_paths.extend(content_videos)
             
             # Step 3: Create synchronized video clips (90% videos, 10% images)
+            logger.info(f"DEBUG: About to create clips with {len(segments)} segments, {len(video_paths)} videos, {len(image_paths)} images")
             clips = self.create_synchronized_video_clips(segments, video_paths, image_paths)
+            logger.info(f"DEBUG: Created {len(clips) if clips else 0} clips")
             
             if not clips:
                 logger.error("No video clips created")
@@ -1304,6 +1313,7 @@ class EnhancedVideoGenerator:
             video_clip = concatenate_videoclips(clips, method="compose")
             
             # Step 5: Add narration with perfect synchronization
+            logger.info(f"DEBUG: narration_path={narration_path}, exists={narration_path and os.path.exists(narration_path) if narration_path else False}")
             if narration_path and os.path.exists(narration_path):
                 try:
                     audio = AudioFileClip(narration_path)
@@ -1350,6 +1360,14 @@ class EnhancedVideoGenerator:
                 logger.info("📝 Video created without subtitles")
             
             # Step 7: Export video
+            if not output_filename:
+                logger.error("output_filename is None - cannot create video path")
+                return None
+            if not self.output_dir:
+                logger.error("self.output_dir is None - cannot create video path")
+                return None
+                
+            logger.info(f"Debug: output_dir={self.output_dir}, output_filename={output_filename}")
             output_path = str(self.output_dir / output_filename)
             logger.info(f"📤 Exporting synchronized video to {output_path}")
             

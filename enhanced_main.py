@@ -652,11 +652,28 @@ class EnhancedItineraryVideoGenerator:
                 total_assets = len(image_paths) + len(video_paths)
                 if total_assets < 5:
                     logger.info("🖼️ Adding minimal destination images...")
-                    # Only generate a few destination images
-                    for destination in json_itinerary.destinations[:2]:  # Limit to 2 destinations
+                    # Try JSON destinations first, then fallback to extracted destinations
+                    destinations_to_use = json_itinerary.destinations[:2] if json_itinerary.destinations else []
+                    
+                    # If JSON destinations empty, use extracted destinations from PDF  
+                    if not destinations_to_use and hasattr(itinerary_data, 'destinations'):
+                        destinations_to_use = [dest for _, dest in itinerary_data.destinations[:3]]
+                        logger.info(f"📍 Using extracted destinations as fallback: {destinations_to_use}")
+                    
+                    # Generate destination images
+                    for destination in destinations_to_use:
                         dest_image = self.content_augmenter.get_destination_image(destination)
                         if dest_image:
                             image_paths.append(dest_image)
+                    
+                    # If still no assets, generate generic travel images
+                    if total_assets == 0:
+                        logger.info("🎨 No specific destinations available, generating generic travel content...")
+                        generic_terms = ["european travel", "luxury hotel", "city skyline", "travel adventure"]
+                        for term in generic_terms:
+                            generic_image = self.content_augmenter.get_destination_image(term)
+                            if generic_image:
+                                image_paths.append(generic_image)
                 
                 logger.info(f"📊 Final asset count: {len(image_paths)} images ({json_image_count} from JSON), {len(video_paths)} videos")
             else:
@@ -708,6 +725,9 @@ class EnhancedItineraryVideoGenerator:
             
             # Step 6: Add background music
             mixed_audio_path = narration_path
+            # Initialize mixed_audio_path to narration_path as default
+            mixed_audio_path = narration_path
+            
             if with_music:
                 logger.info("Step 6: Adding background music...")
                 music_path = self.get_background_music()
@@ -719,6 +739,8 @@ class EnhancedItineraryVideoGenerator:
                         "mixed_narration_music.mp3"
                     )
                     logger.info(f"Created mixed audio: {mixed_audio_path}")
+            else:
+                logger.info(f"Using narration-only audio: {narration_path}")
             
             # Step 7: Create synchronized cinematic video
             logger.info("Step 7: Creating synchronized cinematic video...")
@@ -2082,7 +2104,7 @@ def demo():
     hotel.check_out_date = "2024-04-10"
     sample_itinerary.hotels.append(hotel)
     
-    sample_itinerary.destinations = ["Tokyo", "Japan"]
+    sample_itinerary.destinations = [(1, "Tokyo"), (2, "Japan")]
     sample_itinerary.dates = ["2024-04-01", "2024-04-10"]
     
     click.echo("📊 Sample Enhanced Itinerary:")
@@ -2106,7 +2128,7 @@ def demo():
     music_path = generator.get_background_music()
     
     # Create video
-    video_path = generator.video_generator.create_30_second_video(
+    video_path = generator.video_generator.create_cinematic_video(
         timeline=timeline,
         image_paths=image_paths,
         narration_path=narration_path,
