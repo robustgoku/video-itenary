@@ -393,14 +393,30 @@ class VideoGenerator:
 
     def create_slideshow_from_segments(self,
                                        segments: List[dict],
-                                       output_filename: str = "slideshow.mp4") -> Optional[str]:
+                                       output_filename: str = "slideshow.mp4",
+                                       fail_on_sync_mismatch: bool = True) -> Optional[str]:
 
         """Create a slideshow video from segment metadata.
 
         Supports both static images and pre-downloaded video clips. Each
         segment should contain ``image`` or ``video`` along with ``audio`` and
         optional ``overlay`` text.
+
+        Args:
+            segments: List of segment metadata dictionaries.
+            output_filename: Name of the video file to create.
+            fail_on_sync_mismatch: When ``True`` (default), any narration
+                mismatches detected by :meth:`validate_narration_sync` will
+                raise a ``ValueError``. Set to ``False`` to bypass this check
+                during development runs.
         """
+
+        silent_segs = [seg.get("type") for seg in segments if seg.get("missing_narration")]
+        if silent_segs and not allow_silent:
+            logger.error(
+                "Silent audio detected for segments: %s", ", ".join(silent_segs)
+            )
+            return None
 
         try:
             clips: List[VideoClip] = []
@@ -466,12 +482,24 @@ class VideoGenerator:
 
             # Run narration sync validation and store results
             validation = self.validate_narration_sync(segments)
+            mismatches = [v.get("destination") for v in validation if not v.get("match")]
             if validation:
                 try:
                     report_path = self.output_dir / f"{Path(output_filename).stem}_validation.json"
-                    report_path.write_text(json.dumps(validation, indent=2))
+                    report_data = {
+                        "results": validation,
+                        "mismatches": mismatches,
+                        "all_matched": len(mismatches) == 0,
+                    }
+                    report_path.write_text(json.dumps(report_data, indent=2))
                 except Exception:
                     pass
+
+            if mismatches:
+                summary = ", ".join(filter(None, mismatches))
+                logger.error(f"Narration sync mismatches: {summary}")
+                if fail_on_sync_mismatch:
+                    raise ValueError(f"Narration sync mismatches: {summary}")
 
             return output_path
         except Exception as e:
