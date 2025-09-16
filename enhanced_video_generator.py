@@ -499,67 +499,96 @@ class EnhancedVideoGenerator:
         
         return found_keywords[:6]  # More keywords for better matching
     
-    def create_synchronized_video_clips(self, segments: List[Dict[str, Any]], 
-                                      video_paths: List[str], 
+    def create_synchronized_video_clips(self, segments: List[Dict[str, Any]],
+                                      video_paths: List[str],
                                       image_paths: List[str]) -> List[VideoClip]:
         """Create video clips with PRECISE content synchronization."""
         clips = []
         used_videos = set()  # Track used videos to avoid repetitions
-        
+
+        # Filter out any null/empty paths so downstream logic never receives None
+        video_paths = [path for path in video_paths if path]
+        if not video_paths:
+            logger.warning("No video files available for synchronization; falling back to images when needed")
+
         # Download specific videos for each segment based on content
         if self.video_downloader:
             self._download_segment_specific_videos(segments)
-        
+
         # Pre-order videos to ensure better sync
         ordered_matches = self._preorder_videos_for_segments(segments, video_paths)
-        
+
         for i, segment in enumerate(segments):
             duration = max(2.0, segment['duration'])
-            
+            clip: Optional[VideoClip] = None
+            segment_preview = segment['text'][:30]
+
             # Use pre-ordered video or find exact match
             matching_video = ordered_matches.get(i) or self._find_exact_matching_video(segment, video_paths)
-            
+
             if matching_video and matching_video not in used_videos:
                 clip = self._create_video_clip_from_file(
-                    matching_video, 
-                    duration, 
+                    matching_video,
+                    duration,
                     segment['keywords']
                 )
-                used_videos.add(matching_video)
-                logger.info(f"🎯 EXACT MATCH: Segment '{segment['text'][:30]}...' → {os.path.basename(matching_video)}")
-            else:
+                if clip:
+                    used_videos.add(matching_video)
+                    logger.info(
+                        f"🎯 EXACT MATCH: Segment '{segment_preview}...' → {os.path.basename(matching_video)}"
+                    )
+                else:
+                    logger.warning(
+                        f"⚠️ Failed to load matching video for segment '{segment_preview}...'; trying fallbacks"
+                    )
+            elif matching_video and matching_video in used_videos:
+                logger.info(
+                    f"♻️ Matching video already used for segment '{segment_preview}...'; searching for alternative"
+                )
+
+            if not clip:
                 # SMART CONTEXT-AWARE FALLBACK - find thematically similar unused video
                 fallback_video = self._find_smart_fallback_video(segment, video_paths, used_videos)
-                
+
                 # If no smart fallback, use any unused video
                 if not fallback_video:
                     for video in video_paths:
                         if video not in used_videos:
                             fallback_video = video
                             break
-                
-                # Last resort: reuse videos
+
+                # Last resort: reuse videos when we at least have one available
                 if not fallback_video and video_paths:
                     fallback_video = video_paths[i % len(video_paths)]
-                    logger.warning(f"⚠️  REUSING VIDEO: All videos used, reusing for '{segment['text'][:30]}...'")
-                
-                clip = self._create_video_clip_from_file(
-                    fallback_video, 
-                    duration, 
-                    segment['keywords']
-                )
+                    logger.warning(
+                        f"⚠️  REUSING VIDEO: All videos used, reusing for '{segment_preview}...'"
+                    )
+
                 if fallback_video:
-                    used_videos.add(fallback_video)
-                
-                if matching_video and matching_video in used_videos:
-                    logger.warning(f"⚠️  ALREADY USED: '{segment['text'][:30]}...' → smart fallback: {os.path.basename(fallback_video)}")
+                    fallback_clip = self._create_video_clip_from_file(
+                        fallback_video,
+                        duration,
+                        segment['keywords']
+                    )
+                    if fallback_clip:
+                        clip = fallback_clip
+                        used_videos.add(fallback_video)
+                        logger.info(
+                            f"🔄 SMART FALLBACK: '{segment_preview}...' → {os.path.basename(fallback_video)}"
+                        )
+                    else:
+                        logger.warning(
+                            f"⚠️ Fallback video failed for segment '{segment_preview}...'; will try image backup"
+                        )
                 else:
-                    logger.info(f"🔄 SMART FALLBACK: '{segment['text'][:30]}...' → {os.path.basename(fallback_video)}")
-            
+                    logger.warning(
+                        f"⚠️ No video available for segment '{segment_preview}...'; will use images"
+                    )
+
             if not clip and image_paths:
                 # Last resort: use image
                 clip = self.create_simple_image_clip(
-                    image_paths[i % len(image_paths)], 
+                    image_paths[i % len(image_paths)],
                     duration
                 )
             
@@ -1005,14 +1034,18 @@ class EnhancedVideoGenerator:
         
         logger.info(f"📹 Downloaded segment-specific videos for {len(downloaded_cities)} cities: {list(downloaded_cities)}")
     
-    def _create_video_clip_from_file(self, video_path: str, duration: float, 
+    def _create_video_clip_from_file(self, video_path: str, duration: float,
                                    keywords: List[str]) -> Optional[VideoClip]:
         """Create a video clip from a video file."""
         try:
+            if not video_path:
+                logger.warning("No video path provided for clip creation")
+                return None
+
             if not os.path.exists(video_path):
                 logger.warning(f"Video file not found: {video_path}")
                 return None
-            
+
             # Load video file
             video = VideoFileClip(video_path)
             

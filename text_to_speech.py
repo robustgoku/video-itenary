@@ -3,12 +3,12 @@ Text-to-Speech module for generating narration audio.
 """
 
 from gtts import gTTS
-import tempfile
 import os
 from pathlib import Path
 from typing import Optional, List
 import wave
 import logging
+from math import ceil
 
 logger = logging.getLogger(__name__)
 
@@ -20,47 +20,51 @@ class TextToSpeechEngine:
         self.engine_type = engine_type.lower()
         self.output_dir = Path(output_dir)
         self.output_dir.mkdir(exist_ok=True)
-        
-        # Try pyttsx3 only if explicitly requested and available
+
+        # Track availability of engines
+        self.pyttsx3_engine = None
+        self.pyttsx3_available = False
+
+        # Initialize requested engine first
         if self.engine_type == "pyttsx3":
-            self.init_pyttsx3()
+            self.pyttsx3_engine = self.init_pyttsx3()
+            if not self.pyttsx3_engine:
+                logger.warning("pyttsx3 initialization failed, will rely on other engines")
         else:
-            # Default to gTTS for better compatibility
-            self.engine = None
-            logger.info("Using gTTS (Google Text-to-Speech) - more reliable than pyttsx3")
-        
-        # Voice settings
+            logger.info("Using gTTS (Google Text-to-Speech) by default")
+            # Prepare pyttsx3 as potential fallback without failing loudly
+            self.pyttsx3_engine = self.init_pyttsx3()
+
+        self.pyttsx3_available = self.pyttsx3_engine is not None
+
+        # Voice settings shared across engines
         self.voice_settings = {
             'rate': 180,  # Words per minute
             'volume': 0.9,  # Volume (0.0 to 1.0)
             'voice_id': None  # Voice ID (will be set based on available voices)
         }
-    
+
     def init_pyttsx3(self):
         """Initialize pyttsx3 engine."""
         try:
-            # Try importing pyttsx3 first
             import pyttsx3
-            self.engine = pyttsx3.init()
-            
-            # Get available voices
-            voices = self.engine.getProperty('voices')
+            engine = pyttsx3.init()
+
+            voices = engine.getProperty('voices')
             if voices:
-                # Prefer female voice if available
                 female_voices = [v for v in voices if 'female' in v.name.lower() or 'zira' in v.name.lower()]
-                if female_voices:
-                    self.voice_settings['voice_id'] = female_voices[0].id
-                else:
-                    self.voice_settings['voice_id'] = voices[0].id
-            
-            logger.info(f"Initialized pyttsx3 with voice: {self.voice_settings['voice_id']}")
-            
+                selected_voice = female_voices[0] if female_voices else voices[0]
+                self.voice_settings['voice_id'] = selected_voice.id
+
+            logger.info("Initialized pyttsx3 for offline narration fallback")
+            return engine
+
         except ImportError:
-            logger.warning("pyttsx3 not available, will use gTTS only")
-            self.engine = None
+            logger.info("pyttsx3 not installed - offline narration fallback unavailable")
+            return None
         except Exception as e:
-            logger.error(f"Failed to initialize pyttsx3: {e}")
-            self.engine = None
+            logger.warning(f"Failed to initialize pyttsx3: {e}")
+            return None
     
     def set_voice_settings(self, rate: int = None, volume: float = None):
         """Configure voice settings."""
@@ -71,23 +75,23 @@ class TextToSpeechEngine:
     
     def generate_audio_pyttsx3(self, text: str, output_path: str) -> bool:
         """Generate audio using pyttsx3 engine."""
-        if not self.engine:
+        engine = self.pyttsx3_engine
+        if not engine:
             return False
-        
+
         try:
             # Apply voice settings
-            self.engine.setProperty('rate', self.voice_settings['rate'])
-            self.engine.setProperty('volume', self.voice_settings['volume'])
-            
+            engine.setProperty('rate', self.voice_settings['rate'])
+            engine.setProperty('volume', self.voice_settings['volume'])
+
             if self.voice_settings['voice_id']:
-                self.engine.setProperty('voice', self.voice_settings['voice_id'])
-            
-            # Generate audio
-            self.engine.save_to_file(text, output_path)
-            self.engine.runAndWait()
-            
+                engine.setProperty('voice', self.voice_settings['voice_id'])
+
+            engine.save_to_file(text, output_path)
+            engine.runAndWait()
+
             return os.path.exists(output_path)
-            
+
         except Exception as e:
             logger.error(f"pyttsx3 audio generation failed: {e}")
             return False
@@ -112,42 +116,99 @@ class TextToSpeechEngine:
             logger.error(f"gTTS audio generation failed: {e}")
             return False
     
-    def generate_audio(self, text: str, filename: str = None) -> Optional[str]:
+    def generate_audio(self, text: str, filename: str = None,
+                       preferred_engines: Optional[List[str]] = None) -> Optional[str]:
         """Generate audio file from text."""
         if not text or not text.strip():
             logger.warning("Empty text provided for audio generation")
             return None
-        
+
         # Create filename if not provided
         if not filename:
             filename = f"narration_{hash(text) % 10000}.wav"
-        
-        output_path = str(self.output_dir / filename)
-        
-        # Try the selected engine first
-        success = False
-        if self.engine_type == "pyttsx3":
-            success = self.generate_audio_pyttsx3(text, output_path)
-        elif self.engine_type == "gtts":
-            # gTTS generates mp3, adjust extension
-            if output_path.endswith('.wav'):
-                output_path = output_path.replace('.wav', '.mp3')
-            success = self.generate_audio_gtts(text, output_path)
-        
-        # Fallback to alternative engine if primary fails
-        if not success:
-            logger.warning(f"Primary engine {self.engine_type} failed, trying fallback")
-            if self.engine_type == "pyttsx3" or not success:
-                # Always fallback to gTTS as it's more reliable
-                output_path = output_path.replace('.wav', '.mp3')
-                success = self.generate_audio_gtts(text, output_path)
-        
-        if success:
-            logger.info(f"Generated audio: {output_path}")
-            return output_path
+
+        base_name = Path(filename).stem
+
+        engine_order = self._build_engine_order(preferred_engines)
+
+        for engine_name in engine_order:
+            engine_path = self._build_engine_output_path(base_name, engine_name)
+
+            if engine_name == "gtts":
+                success = self.generate_audio_gtts(text, engine_path)
+            elif engine_name == "pyttsx3":
+                success = self.generate_audio_pyttsx3(text, engine_path)
+            else:
+                success = False
+
+            if success:
+                logger.info(f"Generated audio using {engine_name}: {engine_path}")
+                return engine_path
+
+            logger.warning(f"{engine_name} TTS failed, trying next fallback")
+
+        # Final fallback: create silent audio so the pipeline can continue
+        silent_duration = self._estimate_speech_duration(text)
+        silent_path = self._build_engine_output_path(base_name, "silence")
+        if self._create_silent_audio_file(silent_path, silent_duration):
+            logger.warning(f"Generated silent audio fallback: {silent_path}")
+            return silent_path
+
+        logger.error("All TTS engines and silent fallback failed")
+        return None
+
+    def _build_engine_order(self, preferred_engines: Optional[List[str]]) -> List[str]:
+        """Determine the order of engines to try based on availability."""
+        order: List[str] = []
+        base_preference = preferred_engines or [self.engine_type]
+
+        for engine_name in base_preference:
+            engine = engine_name.lower()
+            if engine == "gtts" and "gtts" not in order:
+                order.append("gtts")
+            elif engine == "pyttsx3" and self.pyttsx3_available and "pyttsx3" not in order:
+                order.append("pyttsx3")
+
+        if "gtts" not in order:
+            order.append("gtts")
+        if self.pyttsx3_available and "pyttsx3" not in order:
+            order.append("pyttsx3")
+
+        return order
+
+    def _build_engine_output_path(self, base_name: str, engine_name: str) -> str:
+        """Return an appropriate file path for the engine output."""
+        if engine_name == "gtts":
+            filename = f"{base_name}.mp3"
+        elif engine_name == "pyttsx3":
+            filename = f"{base_name}.wav"
         else:
-            logger.error("All TTS engines failed")
-            return None
+            filename = f"{base_name}_silence.wav"
+        return str(self.output_dir / filename)
+
+    def _estimate_speech_duration(self, text: str) -> float:
+        """Estimate speech duration to size silent fallbacks appropriately."""
+        words = max(len(text.split()), 1)
+        words_per_minute = 160
+        estimated_seconds = (words / words_per_minute) * 60.0
+        return max(1.5, round(estimated_seconds, 2))
+
+    def _create_silent_audio_file(self, output_path: str, duration: float) -> bool:
+        """Create a silent WAV file when no TTS engines are available."""
+        try:
+            framerate = 16000
+            frames = int(ceil(duration * framerate))
+            path = Path(output_path)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            with wave.open(str(path), "w") as wf:
+                wf.setnchannels(1)
+                wf.setsampwidth(2)
+                wf.setframerate(framerate)
+                wf.writeframes(b"\x00\x00" * frames)
+            return True
+        except Exception as exc:
+            logger.error(f"Failed to create silent audio fallback: {exc}")
+            return False
     
     def cleanup(self):
         """Clean up temporary audio files."""
@@ -238,13 +299,14 @@ class ItineraryNarrationGenerator:
         script_parts = []
         
         # Introduction
+        destination_names = [dest for _, dest in itinerary_data.destinations]
         destination_count = len([
             f.departure_city or f.departure_airport or 'Unknown'
             for f in itinerary_data.flights
         ] + [
             f.arrival_city or f.arrival_airport or 'Unknown'
             for f in itinerary_data.flights
-        ] + itinerary_data.destinations)
+        ] + destination_names)
         
         script_parts.append(self.create_intro_script(destination_count))
         
@@ -262,7 +324,7 @@ class ItineraryNarrationGenerator:
         
         # Destinations
         if itinerary_data.destinations:
-            for destination in itinerary_data.destinations[:5]:  # Limit to 5 destinations
+            for _, destination in itinerary_data.destinations[:5]:  # Limit to 5 destinations
                 script_parts.append(self.create_destination_script(destination))
         
         # Conclusion
@@ -312,11 +374,12 @@ class ItineraryNarrationGenerator:
         })
 
         # Flights
+        destination_names = [dest for _, dest in itinerary_data.destinations]
         for i, flight in enumerate(itinerary_data.flights):
             # Skip spurious flights whose arrival city isn't part of the
             # detected destination list. This prevents unrelated overlays
             # (e.g., "Dubai") from appearing in videos for other trips.
-            if itinerary_data.destinations and getattr(flight, "arrival_city", None) not in itinerary_data.destinations:
+            if destination_names and getattr(flight, "arrival_city", None) not in destination_names:
                 continue
             flight_script = self.create_flight_script(flight)
             filename = f"flight_{i}_narration.wav"
@@ -347,9 +410,9 @@ class ItineraryNarrationGenerator:
             })
 
         # Destinations
-        for i, destination in enumerate(itinerary_data.destinations, start=1):
+        for day, destination in sorted(itinerary_data.destinations, key=lambda x: x[0]):
             dest_script = self.create_destination_script(destination)
-            filename = f"destination_{i}_narration.wav"
+            filename = f"destination_{day}_narration.wav"
             dest_audio = self.tts.generate_audio(dest_script, filename)
             if not dest_audio:
                 duration = max(1.0, len(dest_script.split()) * 0.4)
@@ -359,7 +422,7 @@ class ItineraryNarrationGenerator:
                 "text": dest_script,
                 "audio": dest_audio,
                 "meta": destination,
-                "day": i
+                "day": day
             })
 
         # Conclusion

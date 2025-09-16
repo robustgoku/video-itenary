@@ -53,12 +53,17 @@ class ItineraryData:
     flights: List[FlightInfo] = field(default_factory=list)
     hotels: List[HotelInfo] = field(default_factory=list)
     car_rentals: List[CarRentalInfo] = field(default_factory=list)
-    destinations: List[str] = field(default_factory=list)
+    # List of (day_number, destination) pairs preserving itinerary order
+    destinations: List[Tuple[int, str]] = field(default_factory=list)
     dates: List[str] = field(default_factory=list)
     confirmation_numbers: List[str] = field(default_factory=list)
     package_name: Optional[str] = None
     total_days: Optional[int] = None
     total_nights: Optional[int] = None
+
+    def destination_names(self) -> List[str]:
+        """Return destination names without day numbers."""
+        return [dest for _, dest in self.destinations]
 
 
 class InfoExtractor:
@@ -341,7 +346,7 @@ class InfoExtractor:
         
         # PRIORITY 3: Destination-based accommodation (fallback)
         # Get known destinations to create generic hotel references
-        destinations = self.extract_locations(text)
+        destinations = [d for _, d in self.extract_locations(text)]
         for destination in destinations:
             # Look for accommodation references for this destination
             city_patterns = [
@@ -559,8 +564,31 @@ class InfoExtractor:
             days = nights + 1
         return {'total_days': days, 'total_nights': nights}
 
-    def extract_locations(self, text: str) -> List[str]:
-        """Extract INTELLIGENT destinations - parse itinerary structure and global destinations."""
+    def extract_locations(self, text: str) -> List[Tuple[int, str]]:
+        """Extract destinations with their day numbers from itinerary text.
+
+        Returns a list of ``(day_number, destination)`` pairs preserving the
+        order they appear in the source text. If day numbers aren't explicitly
+        mentioned, destinations are enumerated in the order found.
+        """
+
+        # First try to find explicit day-to-destination mappings like
+        # "Day 1 – Paris" or "Day 2: Rome"
+        day_locations: List[Tuple[int, str]] = []
+        day_pattern = r'Day\s*(\d+)\s*[\-\u2013\u2014:]+\s*([A-Za-z][A-Za-z\s]+)'
+        for match in re.finditer(day_pattern, text, re.IGNORECASE):
+            day = int(match.group(1))
+            destination = self._clean_destination_name(match.group(2).strip())
+            if destination:
+                day_locations.append((day, destination))
+
+        if day_locations:
+            # Sort by day to ensure chronological order and remove duplicates
+            day_locations.sort(key=lambda x: x[0])
+            logger.info(f"Found day-based destinations: {day_locations}")
+            return day_locations
+
+        # Fallback: infer destinations without explicit day markers
         locations = []
         
         # PRIORITY 1: Parse MakeMyTrip itinerary format (most reliable)
@@ -618,9 +646,10 @@ class InfoExtractor:
         for loc in locations:
             if loc not in unique_locations:
                 unique_locations.append(loc)
-        
-        logger.info(f"Final cleaned destinations: {unique_locations}")
-        return unique_locations
+
+        paired_locations = [(i, dest) for i, dest in enumerate(unique_locations, start=1)]
+        logger.info(f"Final cleaned destinations: {paired_locations}")
+        return paired_locations
     
     def _clean_destination_name(self, name: str) -> Optional[str]:
         """Clean and validate destination names."""
