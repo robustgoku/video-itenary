@@ -62,7 +62,65 @@ class EnhancedVideoGenerator:
             'saturation_boost': 1.2,
             'contrast_boost': 1.1
         }
-    
+
+    def _ensure_vertical_canvas(self, clip: VideoClip) -> VideoClip:
+        """Resize or crop clip to fit the vertical 9:16 canvas without distortion."""
+        try:
+            target_w, target_h = self.video_settings['resolution']
+            if int(clip.w) == target_w and int(clip.h) == target_h:
+                return clip
+
+            duration = clip.duration
+            clip_ratio = clip.w / clip.h
+            target_ratio = target_w / target_h
+
+            if clip_ratio > target_ratio:
+                resized = clip.resize(height=target_h)
+                new_w = resized.w
+                x_offset = max(int((new_w - target_w) / 2), 0)
+                cropped = resized.crop(x1=x_offset, x2=x_offset + target_w)
+            else:
+                resized = clip.resize(width=target_w)
+                new_h = resized.h
+                y_offset = max(int((new_h - target_h) / 2), 0)
+                cropped = resized.crop(y1=y_offset, y2=y_offset + target_h)
+
+            return cropped.set_duration(duration)
+
+        except Exception as e:
+            logger.warning(f"Failed to center-crop clip to vertical canvas: {e}. Using letterboxed fallback.")
+
+            try:
+                target_w, target_h = self.video_settings['resolution']
+                duration = clip.duration
+                background = ColorClip(size=(target_w, target_h), color=(0, 0, 0)).set_duration(duration)
+                resized = clip.resize(height=target_h) if clip.h >= clip.w else clip.resize(width=target_w)
+                composite = CompositeVideoClip([background, resized.set_position('center')], size=(target_w, target_h)).set_duration(duration)
+                if clip.audio:
+                    composite = composite.set_audio(clip.audio)
+                return composite
+            except Exception:
+                return clip
+
+    def _create_clip_from_media(self, media_path: str, duration: float) -> Optional[VideoClip]:
+        """Create an image or video clip from the provided media path."""
+        if not media_path or not os.path.exists(media_path):
+            return None
+
+        ext = Path(media_path).suffix.lower()
+        video_exts = {'.mp4', '.mov', '.m4v', '.avi', '.webm', '.mpg', '.mpeg'}
+        image_exts = {'.jpg', '.jpeg', '.png', '.bmp', '.gif', '.webp'}
+
+        try:
+            if ext in video_exts:
+                return self._create_video_clip_from_file(media_path, duration, [])
+            if ext in image_exts:
+                return self.create_simple_image_clip(media_path, duration)
+        except Exception as e:
+            logger.warning(f"Failed to create clip from media '{media_path}': {e}")
+
+        return None
+
     def create_simple_image_clip(self, image_path: str, duration: float, text: str = "") -> VideoClip:
         """Create a simple image clip that NEVER fails - no text overlays to avoid ImageMagick issues."""
         try:
@@ -72,7 +130,10 @@ class EnhancedVideoGenerator:
             
             # Create basic image clip
             img_clip = ImageClip(image_path).set_duration(duration)
-            
+
+            # Ensure correct canvas size
+            img_clip = self._ensure_vertical_canvas(img_clip)
+
             # Apply basic enhancement
             img_clip = self.apply_color_enhancement(img_clip)
             
@@ -237,7 +298,10 @@ class EnhancedVideoGenerator:
             
             # Create image clip
             img_clip = ImageClip(image_path).set_duration(duration)
-            
+
+            # Fit to vertical canvas before adding effects
+            img_clip = self._ensure_vertical_canvas(img_clip)
+
             # Apply Ken Burns effect for dynamic feel
             if self.effects_settings['use_ken_burns']:
                 img_clip = self.apply_ken_burns_effect(img_clip, zoom_ratio=1.15)
@@ -499,81 +563,101 @@ class EnhancedVideoGenerator:
         
         return found_keywords[:6]  # More keywords for better matching
     
-    def create_synchronized_video_clips(self, segments: List[Dict[str, Any]], 
-                                      video_paths: List[str], 
-                                      image_paths: List[str]) -> List[VideoClip]:
+    def create_synchronized_video_clips(self, segments: List[Dict[str, Any]],
+                                      video_paths: List[str],
+                                      image_paths: List[str],
+                                      segment_info_map: Optional[Dict[int, Dict[str, Any]]] = None) -> List[VideoClip]:
         """Create video clips with PRECISE content synchronization."""
-        clips = []
-        used_videos = set()  # Track used videos to avoid repetitions
-        
+        clips: List[VideoClip] = []
+        used_videos = set()
+        used_media = set()
+
         # Download specific videos for each segment based on content
         if self.video_downloader:
             self._download_segment_specific_videos(segments)
-        
-        # Pre-order videos to ensure better sync
+
         ordered_matches = self._preorder_videos_for_segments(segments, video_paths)
-        
+
         for i, segment in enumerate(segments):
-            duration = max(2.0, segment['duration'])
+            duration = max(2.0, segment.get('duration', 2.0))
+            segment.setdefault('keywords', [])
             logger.info(f"DEBUG: Processing segment {i}: {segment.get('text', 'N/A')[:50]}... duration={duration}")
-            
-            # Use pre-ordered video or find exact match
-            matching_video = ordered_matches.get(i) or self._find_exact_matching_video(segment, video_paths)
-            
-            if matching_video and matching_video not in used_videos:
-                clip = self._create_video_clip_from_file(
-                    matching_video, 
-                    duration, 
-                    segment['keywords']
-                )
-                used_videos.add(matching_video)
-                logger.info(f"🎯 EXACT MATCH: Segment '{segment['text'][:30]}...' → {os.path.basename(matching_video)}")
-            else:
-                # SMART CONTEXT-AWARE FALLBACK - find thematically similar unused video
-                fallback_video = self._find_smart_fallback_video(segment, video_paths, used_videos)
-                
-                # If no smart fallback, use any unused video
-                if not fallback_video:
-                    for video in video_paths:
-                        if video not in used_videos:
-                            fallback_video = video
+
+            metadata = None
+            if segment_info_map and segment_info_map.get(i):
+                metadata = segment_info_map.get(i)
+            elif segment.get('metadata'):
+                metadata = segment.get('metadata')
+
+            if metadata:
+                segment['metadata'] = metadata
+                location_keyword = metadata.get('location')
+                if location_keyword:
+                    if not any(location_keyword.lower() == (kw or '').lower() for kw in segment['keywords']):
+                        segment['keywords'].append(location_keyword)
+
+            clip = None
+
+            # 1. Prefer media explicitly associated with this segment (images/videos per day)
+            preferred_media = metadata.get('media_path') if metadata else None
+            if preferred_media and preferred_media not in used_media:
+                clip = self._create_clip_from_media(preferred_media, duration)
+                if clip:
+                    used_media.add(preferred_media)
+                    logger.info(f"📷 Using itinerary media for segment {i+1}: {os.path.basename(preferred_media)}")
+
+            # 2. Try to find matching videos from library
+            if not clip:
+                matching_video = ordered_matches.get(i) or self._find_exact_matching_video(segment, video_paths)
+
+                if matching_video and matching_video not in used_videos:
+                    clip = self._create_video_clip_from_file(matching_video, duration, segment['keywords'])
+                    used_videos.add(matching_video)
+                    logger.info(f"🎯 EXACT MATCH: Segment '{segment.get('text', '')[:30]}...' → {os.path.basename(matching_video)}")
+                else:
+                    fallback_video = self._find_smart_fallback_video(segment, video_paths, used_videos)
+
+                    if not fallback_video:
+                        for video in video_paths:
+                            if video not in used_videos:
+                                fallback_video = video
+                                break
+
+                    if not fallback_video and video_paths:
+                        fallback_video = video_paths[i % len(video_paths)]
+                        logger.warning(f"⚠️  REUSING VIDEO: All videos used, reusing for '{segment.get('text', '')[:30]}...'")
+
+                    if fallback_video:
+                        clip = self._create_video_clip_from_file(fallback_video, duration, segment['keywords'])
+                        used_videos.add(fallback_video)
+                        logger.info(f"🔄 SMART FALLBACK: '{segment.get('text', '')[:30]}...' → {os.path.basename(fallback_video)}")
+
+            # 3. Final fallback: use images
+            if not clip:
+                chosen_image = None
+
+                if preferred_media and preferred_media not in used_media:
+                    chosen_image = preferred_media
+
+                if not chosen_image:
+                    for image_path in image_paths:
+                        if image_path not in used_media:
+                            chosen_image = image_path
                             break
-                
-                # Last resort: reuse videos
-                if not fallback_video and video_paths:
-                    fallback_video = video_paths[i % len(video_paths)]
-                    logger.warning(f"⚠️  REUSING VIDEO: All videos used, reusing for '{segment['text'][:30]}...'")
-                
-                logger.info(f"DEBUG: fallback_video = {fallback_video}")
-                if fallback_video:
-                    clip = self._create_video_clip_from_file(
-                        fallback_video, 
-                        duration, 
-                        segment['keywords']
-                    )
-                    used_videos.add(fallback_video)
-                    logger.info(f"DEBUG: Created clip from fallback_video: {clip}")
-                else:
-                    clip = None
-                    logger.info("DEBUG: fallback_video is None, setting clip to None")
-                
-                if matching_video and matching_video in used_videos:
-                    fallback_name = os.path.basename(fallback_video) if fallback_video else "None"
-                    logger.warning(f"⚠️  ALREADY USED: '{segment['text'][:30]}...' → smart fallback: {fallback_name}")
-                else:
-                    fallback_name = os.path.basename(fallback_video) if fallback_video else "None" 
-                    logger.info(f"🔄 SMART FALLBACK: '{segment['text'][:30]}...' → {fallback_name}")
-            
-            if not clip and image_paths:
-                # Last resort: use image
-                image_path = image_paths[i % len(image_paths)]
-                logger.info(f"DEBUG: Creating image clip from: {image_path}")
-                clip = self.create_simple_image_clip(image_path, duration)
-            
+
+                if not chosen_image and image_paths:
+                    chosen_image = image_paths[i % len(image_paths)]
+
+                if chosen_image:
+                    clip = self.create_simple_image_clip(chosen_image, duration)
+                    if clip:
+                        used_media.add(chosen_image)
+                        logger.info(f"🖼️ Image fallback for segment {i+1}: {os.path.basename(chosen_image)}")
+
             if clip:
                 clips.append(clip)
-                logger.info(f"Segment {i+1}: {segment['content_type']} - {duration:.1f}s")
-        
+                logger.info(f"Segment {i+1}: {segment.get('content_type', 'general')} - {duration:.1f}s")
+
         logger.info(f"Created {len(clips)} precisely synchronized video clips")
         return clips
     
@@ -1022,11 +1106,9 @@ class EnhancedVideoGenerator:
             
             # Load video file
             video = VideoFileClip(video_path)
-            
-            # Resize to target resolution
-            target_size = self.video_settings['resolution']
-            # Resize to exact Instagram Reel dimensions (1080x1920)
-            video = resize(video, newsize=target_size)
+
+            # Resize/crop to vertical canvas
+            video = self._ensure_vertical_canvas(video)
             
             # If video is shorter than needed duration, loop it
             if video.duration < duration:
@@ -1273,7 +1355,8 @@ class EnhancedVideoGenerator:
                                           image_paths: List[str],
                                           narration_path: str = None,
                                           music_path: str = None,
-                                          output_filename: str = "synchronized_itinerary.mp4") -> Optional[str]:
+                                          output_filename: str = "synchronized_itinerary.mp4",
+                                          segment_metadata: Optional[List[Dict[str, Any]]] = None) -> Optional[str]:
         """Create cinematic video with content synchronized to narration."""
         
         try:
@@ -1289,7 +1372,20 @@ class EnhancedVideoGenerator:
             
             # Step 3: Create synchronized video clips (90% videos, 10% images)
             logger.info(f"DEBUG: About to create clips with {len(segments)} segments, {len(video_paths)} videos, {len(image_paths)} images")
-            clips = self.create_synchronized_video_clips(segments, video_paths, image_paths)
+            segment_info_map: Dict[int, Dict[str, Any]] = {}
+            if segment_metadata:
+                if len(segment_metadata) > len(segments):
+                    logger.warning(
+                        "Metadata entries (%d) exceed segment count (%d); extra metadata will be ignored.",
+                        len(segment_metadata), len(segments)
+                    )
+
+                for idx, segment in enumerate(segments):
+                    if idx < len(segment_metadata):
+                        segment_info_map[idx] = segment_metadata[idx]
+                        segment['metadata'] = segment_metadata[idx]
+
+            clips = self.create_synchronized_video_clips(segments, video_paths, image_paths, segment_info_map)
             logger.info(f"DEBUG: Created {len(clips) if clips else 0} clips")
             
             if not clips:
@@ -1346,7 +1442,7 @@ class EnhancedVideoGenerator:
             # Add dynamic text overlays BEFORE subtitles  
             try:
                 # Pass the actual clips for accurate timing instead of text-based segments
-                video_clip = self.add_dynamic_text_overlays(video_clip, segments, clips)
+                video_clip = self.add_dynamic_text_overlays(video_clip, segments, clips, segment_info_map)
                 logger.info("🎭 Added dynamic text overlays to video")
             except Exception as e:
                 logger.warning(f"⚠️ Text overlays failed: {e}")
@@ -1723,7 +1819,8 @@ class EnhancedVideoGenerator:
             logger.error(f"❌ Failed to create professional overlay: {e}")
             return video_clip
 
-    def add_dynamic_text_overlays(self, video_clip: VideoClip, segments, clips=None, segment_info: Dict[str, Any] = None) -> VideoClip:
+    def add_dynamic_text_overlays(self, video_clip: VideoClip, segments, clips=None,
+                                  segment_info_map: Optional[Dict[int, Dict[str, Any]]] = None) -> VideoClip:
         """Add dynamic text overlays that change throughout the video based on actual clip timing."""
         try:
             from moviepy.editor import ColorClip, CompositeVideoClip, TextClip
@@ -1764,22 +1861,41 @@ class EnhancedVideoGenerator:
             overlay_count = 0
             
             for i, (segment, duration) in enumerate(zip(segments, segment_durations)):
+                metadata = segment.get('metadata')
+                if not metadata and segment_info_map:
+                    metadata = segment_info_map.get(i)
+
                 # Calculate segment-specific content
-                current_day = (i + 1)  # Day 1, 2, 3, etc. based on segment position
+                current_day = (i + 1)
+                if metadata and metadata.get('day'):
+                    try:
+                        current_day = int(metadata.get('day'))
+                    except (TypeError, ValueError):
+                        current_day = metadata.get('day')
+
                 key_highlight = self._extract_key_highlight_from_segment(segment)
                 location = self._extract_location_from_segment(segment)
-                
+
+                if metadata:
+                    metadata_title = metadata.get('title') or metadata.get('name')
+                    metadata_location = metadata.get('location') or metadata.get('city') or metadata.get('destination')
+                    if metadata_title:
+                        key_highlight = metadata_title
+                    if metadata_location:
+                        location = metadata_location
+
                 # Clean any markdown formatting
                 if key_highlight:
                     key_highlight = key_highlight.replace('**', '').replace('*', '')
                 if location:
                     location = location.replace('**', '').replace('*', '')
-                
+
                 logger.info(f"📋 Segment {i+1}: Day {current_day}, '{key_highlight}', {location} (t={current_time:.1f}-{current_time+duration:.1f}s)")
-                
+
                 # Create overlays for this segment's time period
+                overlays_before = len(overlays)
                 self._add_segment_overlays(overlays, current_day, key_highlight, location, current_time, duration, has_imagemagick)
-                overlay_count += 3  # Day + highlight + location overlays
+                overlay_count += max(len(overlays) - overlays_before, 0)
                 
                 current_time += duration
             
@@ -1824,9 +1940,9 @@ class EnhancedVideoGenerator:
                     overlays.append(highlight_text)
                 
                 # 3. Location banner (right side) - Beautiful contrast
-                if location:
-                    location_text = TextClip(f"📍 {location}", 
-                                           fontsize=38, 
+                if location and location.strip().lower() not in {'your destination'}:
+                    location_text = TextClip(f"📍 {location}",
+                                           fontsize=38,
                                            color='#00D4FF',  # Bright cyan blue
                                            font='Arial-Bold',
                                            stroke_color='#000000',  # Black outline
@@ -1851,7 +1967,14 @@ class EnhancedVideoGenerator:
         """Extract key activity/highlight from a single segment."""
         if not segment or 'text' not in segment:
             return 'Adventure'
-            
+
+        metadata = segment.get('metadata')
+        if metadata:
+            for key in ('title', 'name', 'highlight'):
+                value = metadata.get(key)
+                if value:
+                    return value
+
         text = segment['text'].lower()
         
         # Define highlight mappings for MULTIPLE DESTINATIONS (most specific first)
@@ -1896,8 +2019,15 @@ class EnhancedVideoGenerator:
     def _extract_location_from_segment(self, segment) -> str:
         """Extract main location from a single segment."""
         if not segment or 'text' not in segment:
-            return 'Dubai'
-            
+            return 'Your Destination'
+
+        metadata = segment.get('metadata')
+        if metadata:
+            for key in ('location', 'city', 'destination'):
+                value = metadata.get(key)
+                if value:
+                    return value
+
         text = segment['text'].lower()
         
         # Location detection from segment text
@@ -1916,7 +2046,7 @@ class EnhancedVideoGenerator:
         elif 'desert' in text or 'safari' in text:
             return 'Dubai Desert'
         
-        return 'Dubai'
+        return 'Your Destination'
     
     def add_makemytrip_branding(self, video_clip: VideoClip) -> VideoClip:
         """Add MakeMyTrip branding overlay to video using simple color overlay."""

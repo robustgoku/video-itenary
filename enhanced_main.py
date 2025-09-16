@@ -9,6 +9,7 @@ import click
 import logging
 import sys
 import os
+import re
 from pathlib import Path
 from typing import Optional, List, Dict, Any
 import tempfile
@@ -558,7 +559,9 @@ class EnhancedItineraryVideoGenerator:
             logger.info("Step 7: Creating synchronized cinematic video...")
             if not output_filename:
                 output_filename = f"synchronized_{Path(pdf_path).stem}_30s.mp4"
-            
+
+            segment_metadata = self._build_segment_metadata(itinerary_data=itinerary_data)
+
             # Use the new synchronized video creation with script-based content matching
             video_path = self.video_generator.create_synchronized_cinematic_video(
                 script=enhanced_script,  # Pass the script for content analysis
@@ -566,7 +569,8 @@ class EnhancedItineraryVideoGenerator:
                 image_paths=image_paths,  # Images for remaining 10%
                 narration_path=mixed_audio_path,  # Synchronized audio
                 music_path=None,  # Don't add music separately (already mixed)
-                output_filename=output_filename
+                output_filename=output_filename,
+                segment_metadata=segment_metadata
             )
             
             if video_path:
@@ -747,14 +751,17 @@ class EnhancedItineraryVideoGenerator:
             if not output_filename:
                 duration = self._calculate_dynamic_duration(json_itinerary=json_itinerary)
                 output_filename = f"json_{json_itinerary.task_id[:8]}_{duration}s.mp4"
-            
+
+            segment_metadata = self._build_segment_metadata(itinerary_data=itinerary_data, json_itinerary=json_itinerary)
+
             video_path = self.video_generator.create_synchronized_cinematic_video(
                 script=enhanced_script,
                 video_paths=video_paths,
                 image_paths=image_paths,
                 narration_path=mixed_audio_path,
                 music_path=None,  # Already mixed
-                output_filename=output_filename
+                output_filename=output_filename,
+                segment_metadata=segment_metadata
             )
             
             if video_path:
@@ -819,25 +826,162 @@ class EnhancedItineraryVideoGenerator:
     def _extract_city_from_hotel_name(self, hotel_name: str) -> Optional[str]:
         """Extract city from hotel name - same logic as JSON parser."""
         hotel_lower = hotel_name.lower()
-        
+
         city_keywords = {
-            'Paris': ['gare de l\'est', 'paris', 'francais', 'french'],
-            'Rome': ['rome', 'roma', 'italian'],
-            'Venice': ['venice', 'venezia'],
-            'Amsterdam': ['amsterdam', 'netherlands'],
-            'Brussels': ['brussels', 'belgium'],
-            'Florence': ['florence', 'firenze'],
-            'Vienna': ['vienna', 'wien', 'austria'],
-            'Milan': ['milan', 'milano'],
-            'Prague': ['prague', 'praha'],
-            'Berlin': ['berlin', 'german'],
+            'paris': ['gare de l\'est', 'paris', 'francais', 'french'],
+            'rome': ['rome', 'roma', 'italian'],
+            'venice': ['venice', 'venezia'],
+            'amsterdam': ['amsterdam', 'netherlands'],
+            'brussels': ['brussels', 'belgium'],
+            'florence': ['florence', 'firenze'],
+            'vienna': ['vienna', 'wien', 'austria'],
+            'milan': ['milan', 'milano'],
+            'prague': ['prague', 'praha'],
+            'berlin': ['berlin', 'german'],
+            'london': ['london', 'british', 'england'],
+            'dubai': ['dubai', 'burj', 'jumeirah', 'uae'],
+            'abu dhabi': ['abu dhabi', 'yas island', 'saadiyat'],
+            'singapore': ['singapore', 'sentosa', 'marina bay'],
+            'bangkok': ['bangkok', 'thai'],
+            'bali': ['bali', 'ubud', 'seminyak'],
+            'maldives': ['maldives'],
+            'doha': ['doha', 'qatar'],
+            'istanbul': ['istanbul', 'turkey'],
+            'tokyo': ['tokyo', 'japan'],
+            'kyoto': ['kyoto'],
+            'sydney': ['sydney', 'australia'],
+            'melbourne': ['melbourne', 'australia'],
+            'new york': ['new york', 'manhattan'],
+            'los angeles': ['los angeles', 'hollywood'],
+            'las vegas': ['las vegas', 'vegas'],
+            'san francisco': ['san francisco', 'golden gate'],
+            'orlando': ['orlando'],
+            'miami': ['miami'],
+            'seoul': ['seoul', 'korea'],
+            'hong kong': ['hong kong'],
+            'phuket': ['phuket', 'patong'],
         }
-        
+
         for city, keywords in city_keywords.items():
             if any(keyword in hotel_lower for keyword in keywords):
-                return city
-                
+                return city.title()
+
         return None
+
+    def _extract_day_from_label(self, label: Optional[str]) -> Optional[int]:
+        """Extract numeric day value from labels like 'Day 3'."""
+        if not label:
+            return None
+
+        match = re.search(r"(\d+)", str(label))
+        if match:
+            try:
+                return int(match.group(1))
+            except ValueError:
+                return None
+        return None
+
+    def _find_location_in_texts(self, texts: List[Optional[str]], known_destinations: Optional[List[str]] = None) -> Optional[str]:
+        """Infer a location from text snippets and optional known destinations."""
+        for text in texts:
+            if not text:
+                continue
+            city = self._extract_city_from_hotel_name(text)
+            if city:
+                return city
+
+        if known_destinations:
+            for destination in known_destinations:
+                if not destination:
+                    continue
+                dest_lower = destination.lower()
+                for text in texts:
+                    if text and dest_lower in text.lower():
+                        return destination
+
+        return None
+
+    def _build_segment_metadata(self, itinerary_data: Any = None, json_itinerary: JsonItineraryData = None) -> List[Dict[str, Any]]:
+        """Create ordered metadata entries for overlay and clip alignment."""
+        metadata: List[Dict[str, Any]] = []
+
+        # Collect known destinations for better inference
+        known_destinations: List[str] = []
+
+        if json_itinerary and getattr(json_itinerary, 'destinations', None):
+            known_destinations.extend([dest for dest in json_itinerary.destinations if dest])
+
+        if itinerary_data and getattr(itinerary_data, 'destinations', None):
+            for dest_entry in itinerary_data.destinations:
+                if isinstance(dest_entry, tuple) and len(dest_entry) == 2:
+                    known_destinations.append(dest_entry[1])
+                elif dest_entry:
+                    known_destinations.append(dest_entry)
+
+        # Remove duplicates while preserving order
+        seen = set()
+        ordered_destinations = []
+        for destination in known_destinations:
+            if destination and destination not in seen:
+                ordered_destinations.append(destination)
+                seen.add(destination)
+
+        if json_itinerary and json_itinerary.highlights:
+            sorted_highlights = sorted(json_itinerary.highlights, key=lambda h: (h.day, h.seq_no))
+
+            for index, highlight in enumerate(sorted_highlights):
+                text_sources: List[Optional[str]] = [highlight.title]
+                media_path = None
+
+                for image in getattr(highlight, 'images', []):
+                    if not image:
+                        continue
+                    if getattr(image, 'local_path', None) and os.path.exists(image.local_path):
+                        if not media_path:
+                            media_path = image.local_path
+                    text_sources.extend([
+                        getattr(image, 'caption', None),
+                        getattr(image, 'persuasion_text', None),
+                        getattr(image, 'current_desc', None)
+                    ])
+
+                location = self._find_location_in_texts(text_sources, ordered_destinations)
+
+                if not location and ordered_destinations:
+                    # Fallback to destination list by day/index
+                    destination_index = (highlight.day - 1) if highlight.day else index
+                    if 0 <= destination_index < len(ordered_destinations):
+                        location = ordered_destinations[destination_index]
+
+                metadata.append({
+                    "day": highlight.day or index + 1,
+                    "title": highlight.title,
+                    "location": location,
+                    "media_path": media_path,
+                    "source": "json_highlight"
+                })
+
+        elif itinerary_data and getattr(itinerary_data, 'hotels', None):
+            for index, hotel in enumerate(itinerary_data.hotels, start=1):
+                text_sources = [
+                    getattr(hotel, 'name', None),
+                    getattr(hotel, 'address', None),
+                    getattr(hotel, 'city', None),
+                    getattr(hotel, 'country', None)
+                ]
+
+                location = self._find_location_in_texts(text_sources, ordered_destinations) or getattr(hotel, 'city', None)
+                day_value = self._extract_day_from_label(getattr(hotel, 'check_in_date', None)) or index
+
+                metadata.append({
+                    "day": day_value,
+                    "title": getattr(hotel, 'name', None) or f"Hotel Day {day_value}",
+                    "location": location,
+                    "media_path": None,
+                    "source": "hotel_info"
+                })
+
+        return metadata
     
     def _save_json_extraction_data(self, json_path: str, json_itinerary: JsonItineraryData):
         """Save JSON extraction data to text file."""

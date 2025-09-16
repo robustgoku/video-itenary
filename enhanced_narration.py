@@ -211,6 +211,16 @@ class EnhancedNarrationGenerator:
     
     def extract_traveler_name(self, itinerary_data) -> str:
         """Extract traveler name from PDF text for personal greeting."""
+        preset_name = getattr(self, 'traveler_name', None)
+        if preset_name:
+            sanitized = str(preset_name).strip()
+            if sanitized:
+                sanitized = sanitized.split()[0]
+                if sanitized.isalpha():
+                    sanitized = sanitized.capitalize()
+                logger.info(f"✅ Using provided traveler name override: {sanitized}")
+                return sanitized
+
         if hasattr(itinerary_data, 'raw_text'):
             text = itinerary_data.raw_text.lower()
         else:
@@ -233,10 +243,12 @@ class EnhancedNarrationGenerator:
             if match:
                 name = match.group(1).capitalize()
                 logger.info(f"✅ Found traveler name: {name}")
+                self.traveler_name = name
                 return name
-                
+
         # If no name found, use a default friendly name
         logger.info("💡 No traveler name found, using 'Lucky' as default")
+        self.traveler_name = "Lucky"
         return "Lucky"
     
     def _save_complete_script_with_greeting(self, complete_script: str, original_script: str):
@@ -366,10 +378,13 @@ class EnhancedNarrationGenerator:
             
             # Personal greeting
             personal_greeting = f"Hi {traveler_name}! This is the preview of your {package_info['days']} days in {destination_text}. "
-            
+
             # Combine personal greeting with the LLM script
             script_text = personal_greeting + self.custom_script
-            
+
+            # Store last generated script for saving/reference
+            self.last_complete_script = script_text
+
             logger.info(f"✅ Added personal greeting: Hi {traveler_name}! {package_info['days']} days in {destination_text}")
             logger.info(f"Complete script: {len(script_text.split())} words")
             

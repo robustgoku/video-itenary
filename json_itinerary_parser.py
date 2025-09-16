@@ -81,7 +81,8 @@ class JsonItineraryData:
         
         # Extract destinations and hotels
         self.hotels = []
-        self.destinations = set()
+        # Preserve destination order while avoiding duplicates
+        self.destinations = []
         max_day = 0
         
         for highlight in self.highlights:
@@ -91,14 +92,13 @@ class JsonItineraryData:
             
             # Extract destination cities from hotel names
             city = self._extract_city_from_hotel_name(highlight.title)
-            if city:
-                self.destinations.add(city)
+            if city and city not in self.destinations:
+                self.destinations.append(city)
         
         # Also extract destinations from complex JSON if available
         if self.raw_json:
             self._extract_destinations_from_complex_json()
         
-        self.destinations = list(self.destinations)
         self.total_days = max_day
         
         logger.info(f"📋 Parsed JSON itinerary: {len(self.highlights)} highlights, {self.total_days} days")
@@ -166,7 +166,8 @@ class JsonItineraryData:
             for day_data in itinerary:
                 city = day_data.get('city', '')
                 if city and city not in ['Bengaluru']:  # Skip departure city
-                    self.destinations.add(city)
+                    if city not in self.destinations:
+                        self.destinations.append(city)
                     
         except Exception as e:
             logger.error(f"❌ Failed to extract destinations from complex JSON: {e}")
@@ -175,7 +176,7 @@ class JsonItineraryData:
         """Extract city names from hotel names using common patterns"""
         hotel_lower = hotel_name.lower()
         
-        # European cities mapping
+        # City keyword mapping (supports popular global destinations)
         city_keywords = {
             'paris': ['gare de l\'est', 'paris', 'francais', 'french'],
             'rome': ['rome', 'roma', 'italian'],
@@ -190,6 +191,27 @@ class JsonItineraryData:
             'prague': ['prague', 'praha', 'czech'],
             'berlin': ['berlin', 'german', 'germany'],
             'london': ['london', 'british', 'england'],
+            'dubai': ['dubai', 'burj', 'jumeirah', 'uae'],
+            'abu dhabi': ['abu dhabi', 'yas island', 'saadiyat'],
+            'singapore': ['singapore', 'sentosa', 'marina bay'],
+            'bangkok': ['bangkok', 'thai'],
+            'bali': ['bali', 'ubud', 'seminyak'],
+            'maldives': ['maldives'],
+            'doha': ['doha', 'qatar'],
+            'istanbul': ['istanbul', 'turkey'],
+            'tokyo': ['tokyo', 'japan'],
+            'kyoto': ['kyoto'],
+            'sydney': ['sydney', 'australia'],
+            'melbourne': ['melbourne', 'australia'],
+            'new york': ['new york', 'manhattan'],
+            'los angeles': ['los angeles', 'hollywood'],
+            'las vegas': ['las vegas', 'vegas'],
+            'san francisco': ['san francisco', 'golden gate'],
+            'orlando': ['orlando'],
+            'miami': ['miami'],
+            'seoul': ['seoul', 'korea'],
+            'hong kong': ['hong kong'],
+            'phuket': ['phuket', 'patong'],
         }
         
         for city, keywords in city_keywords.items():
