@@ -10,6 +10,8 @@ import wave
 import logging
 from math import ceil
 
+from destination_utils import normalize_destination_names, normalize_destination_pairs
+
 logger = logging.getLogger(__name__)
 
 
@@ -227,6 +229,14 @@ class ItineraryNarrationGenerator:
     def __init__(self, tts_engine: TextToSpeechEngine = None):
         self.tts = tts_engine or TextToSpeechEngine()
 
+    def _destination_pairs(self, itinerary_data) -> List[tuple]:
+        """Return normalized ``(day, name)`` destination tuples."""
+        return normalize_destination_pairs(getattr(itinerary_data, "destinations", []))
+
+    def _destination_names(self, itinerary_data) -> List[str]:
+        """Return cleaned destination names preserving order."""
+        return [name for _, name in self._destination_pairs(itinerary_data)]
+
     def _create_silent_audio(self, duration: float, filename: str) -> str:
         """Create a silent audio file of ``duration`` seconds."""
         filepath = Path(self.tts.output_dir) / filename
@@ -299,7 +309,8 @@ class ItineraryNarrationGenerator:
         script_parts = []
         
         # Introduction
-        destination_names = [dest for _, dest in itinerary_data.destinations]
+        destination_pairs = self._destination_pairs(itinerary_data)
+        destination_names = [dest for _, dest in destination_pairs]
         destination_count = len([
             f.departure_city or f.departure_airport or 'Unknown'
             for f in itinerary_data.flights
@@ -323,8 +334,8 @@ class ItineraryNarrationGenerator:
                 script_parts.append(self.create_hotel_script(hotel))
         
         # Destinations
-        if itinerary_data.destinations:
-            for _, destination in itinerary_data.destinations[:5]:  # Limit to 5 destinations
+        if destination_pairs:
+            for _, destination in destination_pairs[:5]:  # Limit to 5 destinations
                 script_parts.append(self.create_destination_script(destination))
         
         # Conclusion
@@ -367,7 +378,8 @@ class ItineraryNarrationGenerator:
         })
 
         # Intro
-        intro_script = self.create_intro_script(len(itinerary_data.destinations))
+        destination_pairs = self._destination_pairs(itinerary_data)
+        intro_script = self.create_intro_script(len(destination_pairs))
         intro_audio = self.tts.generate_audio(intro_script, "intro_narration.wav")
         intro_silent = False
         if not intro_audio:
@@ -383,7 +395,7 @@ class ItineraryNarrationGenerator:
         })
 
         # Flights
-        destination_names = [dest for _, dest in itinerary_data.destinations]
+        destination_names = [dest for _, dest in destination_pairs]
         for i, flight in enumerate(itinerary_data.flights):
             # Skip spurious flights whose arrival city isn't part of the
             # detected destination list. This prevents unrelated overlays
@@ -427,7 +439,7 @@ class ItineraryNarrationGenerator:
             })
 
         # Destinations
-        for day, destination in sorted(itinerary_data.destinations, key=lambda x: x[0]):
+        for day, destination in sorted(destination_pairs, key=lambda x: x[0]):
             dest_script = self.create_destination_script(destination)
             filename = f"destination_{day}_narration.wav"
             dest_audio = self.tts.generate_audio(dest_script, filename)
@@ -436,7 +448,7 @@ class ItineraryNarrationGenerator:
                 duration = max(1.0, len(dest_script.split()) * 0.4)
                 dest_audio = self._create_silent_audio(duration, filename)
                 dest_silent = True
-                missing_segments.append(f"destination_{i}")
+                missing_segments.append(f"destination_{day}")
             segments.append({
                 "type": "destination",
                 "text": dest_script,

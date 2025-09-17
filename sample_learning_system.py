@@ -12,6 +12,8 @@ from typing import Dict, List, Any, Optional, Tuple
 from dataclasses import dataclass, field
 from datetime import datetime
 
+from destination_utils import normalize_destination_names
+
 logger = logging.getLogger(__name__)
 
 @dataclass
@@ -159,20 +161,30 @@ class SampleLearningSystem:
         """Extract content patterns from PDF"""
         try:
             # Use existing PDF parser
-            from .pdf_parser import PDFParser
-            from .info_extractor import InfoExtractor
-            
+            try:
+                from .pdf_parser import PDFParser
+                from .info_extractor import InfoExtractor
+            except ImportError:
+                from pdf_parser import PDFParser
+                from info_extractor import InfoExtractor
+
             pdf_parser = PDFParser(analysis.pdf_path)
             text = pdf_parser.extract_text_pdfplumber() or pdf_parser.extract_text_pymupdf()
-            
+
             if text:
                 info_extractor = InfoExtractor()
                 itinerary_data = info_extractor.extract_all(text)
-                
+
                 # Extract key information
-                analysis.destinations = itinerary_data.destinations
-                analysis.hotels = [hotel.name for hotel in itinerary_data.hotels]
-                analysis.duration_days = len(set(itinerary_data.destinations))
+                analysis.destinations = normalize_destination_names(
+                    getattr(itinerary_data, 'destinations', [])
+                )
+                analysis.hotels = [
+                    hotel.name
+                    for hotel in getattr(itinerary_data, 'hotels', [])
+                    if getattr(hotel, 'name', None)
+                ]
+                analysis.duration_days = len(set(analysis.destinations))
                 
                 # Extract landmarks from text
                 analysis.landmarks = self._extract_landmarks_from_text(text)
@@ -295,20 +307,20 @@ class SampleLearningSystem:
         opening_style = opening_styles[0] if opening_styles else "Picture yourself"
         
         # Generate improved script based on learned patterns
-        destinations = getattr(itinerary_data, 'destinations', [])
+        destinations = normalize_destination_names(getattr(itinerary_data, 'destinations', []))
         hotels = getattr(itinerary_data, 'hotels', [])
         highlights = getattr(itinerary_data, 'highlights', [])
-        
+
         # Debug logging to see what we're working with
         logger.info(f"🔍 Script generation - Destinations: {destinations}")
-        logger.info(f"🔍 Script generation - Hotels: {hotels}")
+        logger.info(f"🔍 Script generation - Hotels: {[getattr(h, 'name', str(h)) for h in hotels]}")
         logger.info(f"🔍 Script generation - Highlights: {[h.title if hasattr(h, 'title') else str(h) for h in highlights[:3]]}")
         
         # Build script using learned patterns
         script_parts = []
         
         # Opening (learned from successful examples) - DESTINATION-AWARE
-        destinations_str = str(destinations).lower()
+        destinations_str = " ".join(destinations).lower()
         highlights_str = " ".join([h.title if hasattr(h, 'title') else str(h) for h in highlights]).lower()
         
         # Check destinations first, then fall back to highlights for context
@@ -461,9 +473,11 @@ class SampleLearningSystem:
     
     def _determine_opening_style(self, analysis: SampleAnalysis) -> str:
         """Determine best opening style for content type"""
-        if any("dubai" in dest.lower() for dest in analysis.destinations):
+        destinations = [dest.lower() for dest in analysis.destinations]
+
+        if any("dubai" in dest for dest in destinations):
             return "Picture yourself stepping into a world of luxury and adventure"
-        elif any("europe" in str(analysis.destinations).lower() or "france" in str(analysis.destinations).lower()):
+        elif any(keyword in " ".join(destinations) for keyword in ("europe", "france")):
             return "Imagine wandering through centuries of history and romance"
         else:
             return "Embark on an unforgettable journey to discover"

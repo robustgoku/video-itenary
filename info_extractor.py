@@ -6,7 +6,13 @@ import re
 from typing import Dict, List, Optional, Any, Tuple
 from dataclasses import dataclass, field
 from datetime import datetime
-from dateutil.parser import parse as parse_date
+try:
+    from dateutil.parser import parse as parse_date
+except ImportError:  # pragma: no cover - optional dependency
+    def parse_date(value):  # type: ignore
+        """Fallback parser when python-dateutil is unavailable."""
+        logger.warning("python-dateutil not installed; returning raw date strings")
+        return value
 import logging
 
 logger = logging.getLogger(__name__)

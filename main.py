@@ -17,6 +17,7 @@ import shutil
 from pdf_parser import PDFParser
 from info_extractor import InfoExtractor
 from content_augmentation import ContentAugmenter
+from destination_utils import normalize_destination_names
 from text_to_speech import TextToSpeechEngine, ItineraryNarrationGenerator
 from video_generator import VideoGenerator
 
@@ -137,7 +138,7 @@ class ItineraryVideoGenerator:
             logger.info(f"  Hotel {i+1}: {hotel.name} in {hotel.city}")
         
         logger.info(f"Dates found: {itinerary_data.dates}")
-        logger.info(f"Destinations found: {itinerary_data.destinations}")
+        logger.info(f"Destinations found: {normalize_destination_names(itinerary_data.destinations)}")
         logger.info("==============================")
     
     def generate_images(self, itinerary_data) -> list:
@@ -175,7 +176,7 @@ class ItineraryVideoGenerator:
                     image_paths.append(hotel_image)
         
         # Generate destination images
-        for destination in itinerary_data.destinations[:5]:  # Limit to 5 destinations
+        for destination in normalize_destination_names(itinerary_data.destinations)[:5]:  # Limit to 5 destinations
             dest_image = self.content_augmenter.get_destination_image(destination)
             if dest_image:
                 image_paths.append(dest_image)
@@ -294,8 +295,9 @@ def analyze(pdf_path):
         for date in itinerary_data.dates:
             click.echo(f"  • {date}")
         
-        click.echo(f"\n📍 DESTINATIONS ({len(itinerary_data.destinations)}):")
-        for dest in itinerary_data.destinations:
+        destinations = normalize_destination_names(itinerary_data.destinations)
+        click.echo(f"\n📍 DESTINATIONS ({len(destinations)}):")
+        for dest in destinations:
             click.echo(f"  • {dest}")
         
         click.echo(f"\n🔢 CONFIRMATION NUMBERS ({len(itinerary_data.confirmation_numbers)}):")

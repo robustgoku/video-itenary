@@ -8,6 +8,8 @@ from typing import Optional, List, Dict, Any
 import logging
 import re
 
+from destination_utils import normalize_destination_names
+
 try:
     from pdf_itinerary_video.text_to_speech import TextToSpeechEngine
 except ImportError:  # pragma: no cover - fallback when running as script
@@ -354,7 +356,7 @@ class EnhancedNarrationGenerator:
             # Create personal greeting in the format: "Hi Lucky, this is the preview of your X days in..."
             main_destinations = []
             if hasattr(itinerary_data, 'destinations'):
-                main_destinations = [dest for _, dest in itinerary_data.destinations[:2]]  # First 2 main destinations
+                main_destinations = normalize_destination_names(itinerary_data.destinations)[:2]
             elif "paris" in self.custom_script.lower():
                 main_destinations = ["Paris"]
             elif "dubai" in self.custom_script.lower():
