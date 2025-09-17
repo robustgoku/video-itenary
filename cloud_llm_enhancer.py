@@ -10,6 +10,8 @@ import os
 from typing import Dict, List, Optional, Any
 from dataclasses import dataclass
 
+from destination_utils import normalize_destination_names
+
 logger = logging.getLogger(__name__)
 
 @dataclass
@@ -279,7 +281,7 @@ Script:"""
                 real_destinations.append(city)
         
         # Also check extracted destinations for real names
-        for dest in data.destinations:
+        for dest in normalize_destination_names(getattr(data, 'destinations', [])):
             for city in european_cities:
                 if city.lower() in dest.lower():
                     real_destinations.append(city)

@@ -13,6 +13,8 @@ import io
 import tempfile
 import time
 from urllib.parse import quote_plus
+
+from destination_utils import normalize_destination_names, normalize_destination_pairs
 from video_downloader import create_video_downloader
 
 # Load environment variables from .env file
@@ -463,11 +465,12 @@ class EnhancedContentAugmenter:
                 })
         
         # Destination highlights (12 seconds total) - Cover all major destinations
-        if itinerary_data.destinations:
-            dest_count = min(len(itinerary_data.destinations), 6)
+        destination_pairs = normalize_destination_pairs(getattr(itinerary_data, 'destinations', []))
+        if destination_pairs:
+            dest_count = min(len(destination_pairs), 6)
             dest_time_per = 12 / dest_count if dest_count > 0 else 2
 
-            for day, dest in itinerary_data.destinations[:6]:  # Top 6 destinations
+            for day, dest in destination_pairs[:6]:  # Top 6 destinations
                 timeline['segments'].append({
                     'type': 'destination_showcase',
                     'duration': dest_time_per,
@@ -529,9 +532,9 @@ class EnhancedContentAugmenter:
                 video_paths.extend(flight_videos[:2])
             
             # Get destination videos
-            if itinerary_data.destinations:
+            if destination_pairs:
                 dest_videos = self.video_downloader.get_destination_videos(
-                    [d for _, d in itinerary_data.destinations])
+                    [d for _, d in destination_pairs])
                 video_paths.extend(dest_videos[:3])
             
             # Get hotel videos

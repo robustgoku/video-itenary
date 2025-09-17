@@ -2,13 +2,25 @@
 PDF Parser for extracting text and information from booking PDFs.
 """
 
-import fitz  # PyMuPDF
-import pdfplumber
-import PyPDF2
-import re
-from typing import Dict, List, Optional, Tuple
-from pathlib import Path
 import logging
+from pathlib import Path
+from typing import Dict, List, Optional, Tuple
+
+try:
+    import fitz  # PyMuPDF
+except ImportError:  # pragma: no cover - optional dependency
+    fitz = None
+
+try:
+    import pdfplumber
+except ImportError:  # pragma: no cover - optional dependency
+    pdfplumber = None
+
+try:
+    import PyPDF2
+except ImportError:  # pragma: no cover - optional dependency
+    PyPDF2 = None
+import re
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -24,6 +36,10 @@ class PDFParser:
     
     def extract_text_pymupdf(self) -> str:
         """Extract text using PyMuPDF (fitz)."""
+        if fitz is None:
+            logger.warning("PyMuPDF not installed; skipping fitz extraction")
+            return ""
+
         try:
             doc = fitz.open(str(self.pdf_path))
             text = ""
@@ -38,6 +54,10 @@ class PDFParser:
     
     def extract_text_pdfplumber(self) -> str:
         """Extract text using pdfplumber."""
+        if pdfplumber is None:
+            logger.warning("pdfplumber not installed; skipping extraction")
+            return ""
+
         try:
             text = ""
             with pdfplumber.open(str(self.pdf_path)) as pdf:
@@ -52,6 +72,10 @@ class PDFParser:
     
     def extract_text_pypdf2(self) -> str:
         """Extract text using PyPDF2."""
+        if PyPDF2 is None:
+            logger.warning("PyPDF2 not installed; skipping extraction")
+            return ""
+
         try:
             text = ""
             with open(self.pdf_path, 'rb') as file:

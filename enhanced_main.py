@@ -17,6 +17,8 @@ import json
 import uuid
 from datetime import datetime
 
+from destination_utils import normalize_destination_names, normalize_destination_pairs
+
 # Load environment variables from .env file
 try:
     from dotenv import load_dotenv
@@ -657,7 +659,7 @@ class EnhancedItineraryVideoGenerator:
                     
                     # If JSON destinations empty, use extracted destinations from PDF  
                     if not destinations_to_use and hasattr(itinerary_data, 'destinations'):
-                        destinations_to_use = [dest for _, dest in itinerary_data.destinations[:3]]
+                        destinations_to_use = normalize_destination_names(itinerary_data.destinations)[:3]
                         logger.info(f"📍 Using extracted destinations as fallback: {destinations_to_use}")
                     
                     # Generate destination images
@@ -811,7 +813,7 @@ class EnhancedItineraryVideoGenerator:
         itinerary_data = InfoItineraryData()
         itinerary_data.flights = flights
         itinerary_data.hotels = hotels
-        itinerary_data.destinations = json_itinerary.destinations
+        itinerary_data.destinations = normalize_destination_pairs(json_itinerary.destinations)
         itinerary_data.dates = [f"Day {i}" for i in range(1, json_itinerary.total_days + 1)]
         
         return itinerary_data
@@ -1192,18 +1194,7 @@ class EnhancedItineraryVideoGenerator:
 
             # Add destinations if available
             if hasattr(itinerary_data, 'destinations') and itinerary_data.destinations:
-                destinations = []
-                for destination in itinerary_data.destinations:
-                    if isinstance(destination, (list, tuple)) and destination:
-                        dest_name = destination[-1]
-                    else:
-                        dest_name = destination
-
-                    if isinstance(dest_name, str):
-                        cleaned_dest = ' '.join(dest_name.split())
-                        if cleaned_dest and cleaned_dest not in destinations:
-                            destinations.append(cleaned_dest)
-
+                destinations = normalize_destination_names(itinerary_data.destinations)
                 json_data["destinations"] = destinations
 
             # Add hotels if available
@@ -1461,7 +1452,7 @@ class EnhancedItineraryVideoGenerator:
             logger.info(f"   {i+1}. {hotel.name} in {hotel.city}")
         
         logger.info(f"📅 Dates: {itinerary_data.dates}")
-        logger.info(f"📍 Destinations: {itinerary_data.destinations}")
+        logger.info(f"📍 Destinations: {normalize_destination_names(itinerary_data.destinations)}")
         logger.info("==============================")
     
     def generate_enhanced_images(self, itinerary_data) -> List[str]:
@@ -1625,8 +1616,8 @@ class EnhancedItineraryVideoGenerator:
         found_cities = []
         
         # Search in destinations
-        for dest in itinerary_data.destinations:
-            dest_lower = str(dest).lower()
+        for dest in normalize_destination_names(itinerary_data.destinations):
+            dest_lower = dest.lower()
             for city_key, city_name in european_cities_map.items():
                 if city_key in dest_lower and city_name not in found_cities:
                     found_cities.append(city_name)
@@ -1711,9 +1702,10 @@ class EnhancedItineraryVideoGenerator:
             # EXTRACTED DESTINATIONS
             f.write("EXTRACTED DESTINATIONS:\n")
             f.write("-" * 40 + "\n")
-            for i, dest in enumerate(itinerary_data.destinations, 1):
+            normalized_destinations = normalize_destination_names(itinerary_data.destinations)
+            for i, dest in enumerate(normalized_destinations, 1):
                 f.write(f"{i}. {dest}\n")
-            f.write(f"Total destinations: {len(itinerary_data.destinations)}\n\n")
+            f.write(f"Total destinations: {len(normalized_destinations)}\n\n")
             
             # EXTRACTED DATES
             f.write("EXTRACTED DATES:\n")
@@ -1980,8 +1972,9 @@ def extract(pdf_path):
         for i, hotel in enumerate(itinerary_data.hotels, 1):
             click.echo(f"   {i}. {hotel}")
             
-        click.echo(f"\n📍 DESTINATIONS FOUND: {len(itinerary_data.destinations)}")
-        for i, dest in enumerate(itinerary_data.destinations, 1):
+        destinations = normalize_destination_names(itinerary_data.destinations)
+        click.echo(f"\n📍 DESTINATIONS FOUND: {len(destinations)}")
+        for i, dest in enumerate(destinations, 1):
             click.echo(f"   {i}. {dest}")
             
         click.echo(f"\n📅 DATES FOUND: {len(itinerary_data.dates)}")

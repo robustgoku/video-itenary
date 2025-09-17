@@ -9,6 +9,8 @@ import logging
 from typing import Dict, List, Optional, Any
 from dataclasses import dataclass
 
+from destination_utils import normalize_destination_names
+
 logger = logging.getLogger(__name__)
 
 @dataclass
@@ -121,8 +123,9 @@ class OllamaLLMEnhancer:
                 hotel_info.append(f"{hotel.get('name', 'Hotel')} in {hotel.get('location', 'destination')}")
             context_parts.append("Hotels: " + ", ".join(hotel_info))
         
-        if itinerary_data.destinations:
-            context_parts.append("Destinations: " + ", ".join(itinerary_data.destinations))
+        destinations = normalize_destination_names(getattr(itinerary_data, 'destinations', []))
+        if destinations:
+            context_parts.append("Destinations: " + ", ".join(destinations))
         
         if itinerary_data.dates:
             context_parts.append("Travel dates: " + ", ".join(itinerary_data.dates))
@@ -155,12 +158,12 @@ Script:"""
         """Generate a demo of what LLM enhancement would produce."""
         
         # Analyze the destinations to create contextual content
-        destinations = itinerary_data.destinations
+        destinations = normalize_destination_names(getattr(itinerary_data, 'destinations', []))
         
         # European tour demo script
         if any(dest in ["Europe", "Paris", "Rome", "London", "Barcelona", "Amsterdam"] for dest in destinations):
             return """🌟 Ready for the ultimate European adventure? Picture yourself wandering through Paris's charming cobblestone streets, savoring authentic gelato in Rome's ancient piazzas, and capturing breathtaking sunset views from Barcelona's stunning rooftops! From world-class museums to hidden local gems, incredible cuisine to unforgettable nightlife – this isn't just a trip, it's your gateway to living like a European! Pack your dreams because we're about to make them reality! ✈️"""
-        
+
         # Asian destinations
         elif any(dest in ["Asia", "Tokyo", "Bangkok", "Singapore", "Delhi", "Mumbai"] for dest in destinations):
             return """🏯 Get ready to dive into the incredible tapestry of Asia! Experience the neon-lit energy of Tokyo's bustling streets, taste mind-blowing street food in Bangkok's vibrant markets, and witness breathtaking temples that have stood for centuries! From cutting-edge technology to ancient traditions, luxury shopping to spiritual journeys – this adventure will awaken all your senses and create memories that'll last forever! The East is calling! 🌸"""
@@ -174,8 +177,10 @@ Script:"""
         """Generate a basic script when LLM is not available."""
         script_parts = ["Get ready for an amazing journey!"]
         
-        if itinerary_data.destinations:
-            destinations = ", ".join(itinerary_data.destinations[:3])  # Limit to 3
+        destinations = normalize_destination_names(getattr(itinerary_data, 'destinations', []))
+
+        if destinations:
+            destinations = ", ".join(destinations[:3])  # Limit to 3
             script_parts.append(f"We're exploring the incredible destinations of {destinations}.")
         
         if itinerary_data.flights:
@@ -194,8 +199,10 @@ Script:"""
         
         system_prompt = """You are a video production expert. Suggest specific visual elements for travel videos. Return suggestions as a JSON object with keys: 'image_keywords', 'visual_effects', 'color_themes'."""
         
+        destination_names = normalize_destination_names(getattr(itinerary_data, 'destinations', []))
+
         prompt = f"""Suggest visual enhancements for a travel video about:
-Destinations: {', '.join(itinerary_data.destinations)}
+Destinations: {', '.join(destination_names)}
 Hotels: {len(itinerary_data.hotels)} accommodations
 Flights: {len(itinerary_data.flights)} flights
 
@@ -218,7 +225,7 @@ Return as JSON format."""
         
         # Fallback suggestions
         return {
-            "image_keywords": [dest.lower() for dest in itinerary_data.destinations] + ["travel", "vacation", "adventure"],
+            "image_keywords": [dest.lower() for dest in destination_names] + ["travel", "vacation", "adventure"],
             "visual_effects": ["fade_transition", "ken_burns", "color_enhancement"],
             "color_themes": ["warm_sunset", "travel_blue", "vibrant_colors"]
         }
